@@ -2,72 +2,116 @@
 
 *do they know?*
 
-把 AI agent 的工作變成一座城市。
+**English** | [繁體中文](README.zh-TW.md)
 
-- **城市**是你所有的專案，從中央的**總統府**一圈一圈向外擴張。
-- 每個**專案**是一棟建築，依規模變成店屋、公寓、辦公大樓或摩天樓，合起來就是城市的天際線。
-- 每個 **agent**（一個 Claude Code session）是一位居民，會依真實狀態過日子：工作、散步、休息、晚上回家睡覺。
-- **你是市長**。agent 需要權限時會走到總統府等你，你在畫面上批准或駁回。
-- 點建築看專案資訊，點居民看它是哪個 agent 以及完整對話。
+Turn the work of your AI agents into a city.
 
-目前支援 Claude Code。資料直接讀本機的 session 紀錄，不需要改動你的專案。
+- The **city** is all of your projects, growing outward ring by ring from **City Hall** in the centre.
+- Each **project** is a building. Depending on its size it is a shophouse, an apartment block, an office tower or a skyscraper, and together they form the skyline.
+- Each **agent** (one session of Claude Code, Codex CLI, Gemini CLI or any agent you connect) is a resident who lives by its real state: working, strolling, resting, going home to sleep at night.
+- **You are the mayor.** When an agent needs permission it walks to City Hall and waits; you approve or deny on screen.
+- Click a building for the project, click a resident to see which agent it is and its full conversation.
 
-## 啟動
+Matrix reads the session logs already on your machine. It does not modify your projects.
 
-需要 Node.js 18 以上，沒有任何相依套件。
+## Start
+
+Requires Node.js 18 or later. There are no dependencies.
 
 ```bash
 npm start
 ```
 
-然後打開 <http://127.0.0.1:4317>。
+Then open <http://127.0.0.1:4317>.
 
-沒有 session 紀錄、或只是想看看畫面，可以用示範資料：
+To look around without any session logs, use the demo data:
 
 ```bash
 npm run demo
 ```
 
-## 操作
+## Controls
 
-| 動作 | 效果 |
+| Action | Effect |
 |---|---|
-| 拖曳 | 移動畫面 |
-| 滾輪 | 縮放 |
-| 點建築 | 專案資訊與住在裡面的 agent |
-| 點居民 | agent 種類、模型、狀態與對話 |
-| 點總統府 | 全城概況與正在工作的居民 |
-| 右上「時間」 | 切換自動（跟著電腦時間）／白天／夜晚 |
+| Drag | Pan |
+| Scroll | Zoom |
+| `Q` / `E`, or ⟲ ⟳ | Rotate the map 90° around City Hall, so a tall building never hides another for good |
+| Click a building | Project details and the agents living there |
+| Click a resident | Agent platform, model, state and conversation |
+| Click City Hall | City overview, connected platforms, residents at work |
+| "Time" button | Auto (follows your clock) / day / night |
+| "中文" / "English" button | Switch the interface language |
 
-## 城市規則
+## Supported agents
 
-**建築等級**由專案的紀錄總量（MB）加上 session 數量的一半決定：
-
-| 分數 | 建築 |
-|---|---|
-| 小於 2 | 店屋（兩三層樓，有遮雨棚） |
-| 2 到 20 | 公寓（5 到 11 層） |
-| 20 到 120 | 辦公大樓（玻璃帷幕，分數越高越高） |
-| 120 以上 | 摩天樓（三段退縮加塔尖，夜晚塔冠發光） |
-
-同一個專案每次看到的樓都一樣：顏色、退縮方式與樓頂造型由專案名稱決定。有 agent 正在工作的樓，窗戶會亮得比較多而且會閃動。
-
-**蓋在哪裡**依專案第一次出現的時間排序，越早的越靠近總統府。總統府正前方保留一條不蓋房子的軸線（廣場加草地），高樓才不會擋住它。
-
-**居民狀態**由 session 最後一次寫入的時間決定：
-
-| 距離上次活動 | 狀態 | 行為 |
+| Platform | How it connects | Status |
 |---|---|---|
-| 90 秒內 | 工作中 | 站在門口用筆電，頭上顯示正在用的工具 |
-| 30 分鐘內 | 閒置 | 在附近街道散步 |
-| 24 小時內 | 休息中 | 待在家附近 |
-| 超過 24 小時 | 睡著了 | 不出現在街上，但可從建築面板點開 |
+| Claude Code | Reads `~/.claude/projects` | Tested against real sessions |
+| Codex CLI | Reads `~/.codex/sessions` | Tested against sample files only (see note) |
+| Gemini CLI | Reads `~/.gemini/tmp/*/chats` | Tested against sample files only (see note) |
+| Anything else | Sends events to `POST /api/ingest` | Tested |
 
-夜晚時，沒在工作的居民會回家睡覺，建築旁出現「Zz」。
+Sessions from different platforms that work in the same folder live in the same building. Each resident wears a cap in its platform's colour.
 
-## 啟用市長審批
+> **Note on Codex and Gemini.** Neither tool publishes a specification for its session files, and the formats change between versions. The readers here follow community descriptions of those formats and were checked with hand-written sample files, not with files produced by the real tools. They skip anything they do not understand instead of failing, so the worst case is a missing title or message. If something looks wrong with your version, please open an issue.
 
-Matrix 用 Claude Code 的 `PermissionRequest` hook 接收權限請求。在 `~/.claude/settings.json`（或專案的 `.claude/settings.json`）加入下面這段，把路徑換成你放這個 repo 的位置：
+### Connect any other agent
+
+Any program that can make an HTTP request can put a resident in the city. Send one event per message or tool call:
+
+```bash
+curl -X POST http://127.0.0.1:4317/api/ingest \
+  -H "Content-Type: application/json" \
+  -d '{"source":"my-agent","sessionId":"run-1","project":"inventory-bot","model":"local-llm","role":"user","text":"Count the stock"}'
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `source` | yes | Name of the platform, shown on the resident |
+| `sessionId` | yes | One resident per session id |
+| `project` or `cwd` | no | Which building. `cwd` (a folder path) merges with other platforms working in that folder |
+| `title` | no | Session title |
+| `model` | no | Model name |
+| `role` | no | `user` or `assistant` |
+| `text` | no | Message text |
+| `tool` | no | `{"name": "...", "summary": "..."}` for a tool call |
+
+Events are stored in `~/.matrix/ingest`.
+
+To add a reader for another tool's log files, add a file in `server/providers/` that exports `id`, `label`, `scan()` and `read()`, and list it in `server/city.js`. `claude.js` is the reference.
+
+## City rules
+
+**Building names.** A building is named after its folder. If the folder name is machine-generated (for example `scratch-2026-10-24-ee7320`), the building is named after its latest conversation instead. Two folders with the same name get their parent folder appended. To choose a name yourself, click the building and press **Rename**; your names are kept in `~/.matrix/names.json`.
+
+**Building size** comes from a score: total log size in MB plus half the number of sessions.
+
+| Score | Building |
+|---|---|
+| under 2 | Shophouse (two or three floors with an awning) |
+| 2 to 20 | Apartment block (5 to 11 floors) |
+| 20 to 120 | Office tower (glass curtain wall; taller with a higher score) |
+| 120 and up | Skyscraper (three setbacks and a spire; the crown glows at night) |
+
+A project always gets the same building: colour, setbacks and roof are derived from its identity. A building with an agent at work has more lit windows, and they flicker.
+
+**Placement** follows the order in which projects first appeared; older ones are closer to City Hall. An axis in front of City Hall (a plaza, then lawn) is kept clear.
+
+**Resident state** comes from when the session was last written to:
+
+| Since last activity | State | Behaviour |
+|---|---|---|
+| under 90 seconds | Working | Stands at the door with a laptop; a bubble shows the tool in use |
+| under 30 minutes | Idle | Strolls the nearby streets |
+| under 24 hours | Resting | Stays close to home |
+| over 24 hours | Asleep | Not on the street, but listed in the building panel |
+
+At night, residents who are not working go home to sleep and "Zz" appears by the building.
+
+## Enable mayor approval
+
+For Claude Code, Matrix receives permission requests through the `PermissionRequest` hook. Add this to `~/.claude/settings.json` (or a project's `.claude/settings.json`), with the path to where you put this repository:
 
 ```json
 {
@@ -88,41 +132,47 @@ Matrix 用 Claude Code 的 `PermissionRequest` hook 接收權限請求。在 `~/
 }
 ```
 
-之後 agent 需要權限時：
+From then on, when an agent needs permission:
 
-1. 請求出現在左邊的「市長辦公桌」，該居民走到總統府門口等待。
-2. 你按「批准」或「駁回」，決定會傳回給 Claude Code。
-3. Matrix 沒開、或十分鐘內沒有決定，Claude Code 會照常顯示它自己的權限對話框，不會卡住。
+1. The request appears on the Mayor's desk and the resident walks to City Hall.
+2. You press **Approve** or **Deny**, and the decision goes back to Claude Code.
+3. If Matrix is not running, or you do not decide within ten minutes, Claude Code shows its own permission dialog as usual. Nothing gets stuck.
 
-> 這個 hook 腳本已用模擬的請求測過批准、駁回與伺服器未啟動三種情況，但還沒有在真實的 Claude Code 權限請求上驗證過。
+> The hook script was tested with simulated requests (approve, deny, server not running). It has not yet been verified against a real Claude Code permission request.
 
-## 隱私與安全
+Other platforms can use the same desk: `POST /api/hook/permission` with `{"session_id", "cwd", "tool_name", "tool_input"}`. The response is held until you decide and is `{"decision": "allow" | "deny" | "pass", "message"}`.
 
-- 伺服器只綁定 `127.0.0.1`，並拒絕來自其他網站的請求。
-- 對 session 紀錄只讀不寫，資料不會離開這台電腦。
-- 對話內容可能包含機密，分享螢幕或截圖前請留意。
+## Privacy and security
 
-## 設定
+- The server binds to `127.0.0.1` only and rejects requests coming from other websites.
+- Session logs are read, never written. Nothing leaves your machine.
+- Conversations can contain secrets. Mind this before sharing your screen or a screenshot.
 
-| 環境變數 | 預設 | 用途 |
+## Configuration
+
+| Environment variable | Default | Purpose |
 |---|---|---|
-| `MATRIX_PORT` | `4317` | 伺服器的埠（hook 腳本也讀這個值） |
-| `MATRIX_CLAUDE_DIR` | `~/.claude/projects` | session 紀錄的位置 |
-| `MATRIX_DEMO` | 未設定 | 設為 `1` 使用示範資料 |
+| `MATRIX_PORT` | `4317` | Server port (the hook script reads it too) |
+| `MATRIX_HOME` | `~/.matrix` | Matrix's own data: building names, ingested events |
+| `MATRIX_CLAUDE_DIR` | `~/.claude/projects` | Claude Code session logs |
+| `CODEX_HOME` | `~/.codex` | Codex CLI home |
+| `GEMINI_HOME` | `~/.gemini` | Gemini CLI home |
+| `MATRIX_DEMO` | unset | Set to `1` for demo data |
 
-## 專案結構
+## Layout
 
 ```
-server/index.js          本機伺服器、API 與審批佇列
-server/scan.js           讀取並整理 session 紀錄
-server/demo.js           示範資料
-hooks/matrix-approve.js  Claude Code 的 PermissionRequest hook
-public/                  城市畫面（Canvas 2D，無圖檔、無建置步驟）
+server/index.js          Local server, API, approval queue
+server/city.js           Groups sessions from all providers into a city
+server/providers/        One reader per platform (claude, codex, gemini, ingest)
+server/demo.js           Demo data
+hooks/matrix-approve.js  Claude Code PermissionRequest hook
+public/                  The city (Canvas 2D, no image files, no build step)
 ```
 
-## 還沒做的
+## Not done yet
 
-- 子 agent（subagent）還不會顯示成獨立的居民。
-- 只支援 Claude Code，還沒有其他 agent。
-- 不能在畫面上直接回覆 agent 或指派新任務。
-- 暫存工作區（`scratch-*`）也會被當成專案蓋成店屋，還不能隱藏。
+- Subagents are not shown as separate residents.
+- Codex CLI and Gemini CLI readers are unverified against real installations.
+- You cannot reply to an agent or assign a new task from the city.
+- Comments in the source code are in Chinese.

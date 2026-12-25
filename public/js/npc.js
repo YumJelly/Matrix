@@ -2,10 +2,11 @@
 //   working  → 站在自家門口工作
 //   idle     → 在附近街道散步
 //   resting  → 待在家附近，偶爾走動
-//   有待審批 → 走到總統府門口等市長
+//   有待審批 → 走到市政府門口等市長
 //   夜晚     → 沒在工作的人回家睡覺
 
 import { hash, rand01, route, PITCH } from './city.js';
+import { t } from './i18n.js';
 
 const SHIRTS = ['#e76f51', '#2a9d8f', '#e9c46a', '#577590', '#9b5de5', '#f28482', '#43aa8b', '#f8961e', '#4d908e', '#b56576'];
 const HAIR = ['#2b2118', '#5a3825', '#141414', '#8d5524', '#c9a227', '#6b6b6b'];
@@ -13,8 +14,8 @@ const SKIN = ['#f1c9a5', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'];
 
 export class Npc {
   constructor(agent, lot) {
-    this.id = agent.id;
-    this.seed = hash(agent.id);
+    this.id = agent.key;
+    this.seed = hash(agent.key);
     this.shirt = SHIRTS[this.seed % SHIRTS.length];
     this.hair = HAIR[(this.seed >>> 4) % HAIR.length];
     this.skin = SKIN[(this.seed >>> 8) % SKIN.length];
@@ -94,7 +95,7 @@ export class Npc {
       const target = { x: home.x + (r - 0.5) * 2 * reach, y: home.y };
       if (mode === 'wander' && r2 < 0.35) target.y += r2 < 0.17 ? PITCH : -PITCH; // 繞到隔壁街
       target.x = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.x));
-      target.y = Math.max(env.min + 2.5, Math.min(env.max + 0.5, target.y));
+      target.y = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.y));
       this.goTo(target);
       if (mode === 'rest') this.pauseUntil = now + 8000;
     }
@@ -108,15 +109,15 @@ export class Npc {
   statusText() {
     switch (this.mode) {
       case 'petition':
-        return '在總統府等市長審批';
+        return t('npc.petition');
       case 'work':
-        return this.walking ? '趕回去工作' : '工作中';
+        return this.walking ? t('npc.rushing') : t('npc.working');
       case 'sleep':
-        return this.hidden ? '在家睡覺' : '回家路上';
+        return this.hidden ? t('npc.sleeping') : t('npc.goingHome');
       case 'wander':
-        return '在街上散步';
+        return t('npc.walking');
       default:
-        return '在家附近休息';
+        return t('npc.resting');
     }
   }
 }

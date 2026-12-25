@@ -1,6 +1,7 @@
 // 畫面繪製：等角視角的城市、建築與居民。全部用 Canvas 2D 畫，不需要任何圖檔。
 
-import { iso, hash, rand01, PITCH } from './city.js';
+import { iso, hash, rand01, rotate, viewLot, PITCH } from './city.js';
+import { t } from './i18n.js';
 
 const NIGHT_RGB = [14, 18, 48];
 const shadeCache = new Map();
@@ -108,7 +109,7 @@ function facade(ctx, b, face, z0, z1, o, state) {
   const za = glass ? 0.14 : 0.3;
   const zb = glass ? 0.9 : 0.8;
   const at = (u, z) => (face === 'L' ? P(b.x0 + (b.x1 - b.x0) * u, b.y1, z) : P(b.x1, b.y1 - (b.y1 - b.y0) * u, z));
-  const side = face === 'L' ? 0 : 977;
+  const side = (((face === 'L' ? 0 : 1) + (state.rot || 0)) % 4) * 977; // 轉到不同面時窗戶的亮法也不同
   const dark = night > 0.35;
   const buckets = new Map();
   for (let r = 0; r < rows; r++) {
@@ -119,7 +120,7 @@ function facade(ctx, b, face, z0, z1, o, state) {
       if (dark) key = on ? (rand01(o.seed + idx * 7) < o.cool ? 'cool' : 'warm') : 'off';
       else if (glass) {
         // 斜向掃過立面的天空反光
-        const v = (c + r * 0.55 + (side ? 2.5 : 0) + (o.seed % 5)) % 9;
+        const v = (c + r * 0.55 + (face === 'L' ? 0 : 2.5) + (o.seed % 5)) % 9;
         key = v < 1.1 ? 'glint' : v < 2.4 ? 'bright' : 'pane';
       } else key = on ? 'bright' : 'pane';
       const quad = [
@@ -442,9 +443,12 @@ function drawTree(ctx, tx, ty, seed, night) {
   ctx.fill();
 }
 
+const CAPS = { claude: '#d9825b', codex: '#2fa58a', gemini: '#4f8fe8', ingest: '#a7afc0' };
+
 function drawNpc(ctx, npc, state) {
   const { night, time } = state;
-  const [x, y] = P(npc.pos.x, npc.pos.y);
+  const v = rotate(npc.pos.x, npc.pos.y, state.rot);
+  const [x, y] = P(v.x, v.y);
   const t = time / 1000;
   const step = npc.walking ? Math.sin(t * 11 + npc.phase) : 0;
   const bob = npc.walking ? Math.abs(step) * 1.5 : npc.mode === 'work' ? Math.sin(t * 6 + npc.phase) * 0.4 : 0;
@@ -472,10 +476,12 @@ function drawNpc(ctx, npc, state) {
   ctx.beginPath();
   ctx.arc(x, y - 17.5 - bob, 4, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = shade(npc.hair, night, 0.4);
+  // 帽子的顏色代表它是哪個平台的 agent
+  ctx.fillStyle = shade(CAPS[npc.agent.provider] || npc.hair, night, 0.3);
   ctx.beginPath();
-  ctx.arc(x, y - 18.5 - bob, 4, Math.PI, Math.PI * 2);
+  ctx.arc(x, y - 18.5 - bob, 4.3, Math.PI, Math.PI * 2);
   ctx.fill();
+  ctx.fillRect(x - 4.3, y - 19 - bob, 8.6 + 2 * npc.facing, 1.4);
 
   if (npc.mode === 'work' && !npc.walking) {
     // 筆電
@@ -552,6 +558,8 @@ function mixRgb2(a, b, t) {
 
 export function render(ctx, state) {
   const { layout, night, zoom, cam, dpr } = state;
+  const rot = state.rot || 0;
+  const V = (lot) => viewLot(lot, rot);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawSky(ctx, state);
   ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * cam.x, dpr * cam.y);
@@ -577,6 +585,8 @@ export function render(ctx, state) {
   ctx.lineWidth = 1;
   for (let ty = layout.min; ty <= layout.max; ty++) {
     for (let tx = layout.min; tx <= layout.max; tx++) {
+      const w = rotate(tx + 0.5, ty + 0.5, 4 - rot); // 這一格在原始座標裡是哪一格
+      const wkey = Math.floor(w.x) + ',' + Math.floor(w.y);
       let color;
       const rx = ((tx % PITCH) + PITCH) % PITCH === 2;
       const ry = ((ty % PITCH) + PITCH) % PITCH === 2;
@@ -584,10 +594,10 @@ export function render(ctx, state) {
         color = rx && ry ? '#535a68' : '#5d6472';
         if (rx && !ry) dashes.push([P(tx + 0.5, ty + 0.2), P(tx + 0.5, ty + 0.8)]);
         else if (ry && !rx) dashes.push([P(tx + 0.2, ty + 0.5), P(tx + 0.8, ty + 0.5)]);
-      } else if (occupied.has(tx + ',' + ty)) color = '#b9b5ab';
-      else if (plaza.has(tx + ',' + ty)) color = (tx + ty) % 2 ? '#d9d2c0' : '#cfc7b3';
+      } else if (occupied.has(wkey)) color = '#b9b5ab';
+      else if (plaza.has(wkey)) color = (tx + ty) % 2 ? '#d9d2c0' : '#cfc7b3';
       else {
-        const s = hash(tx + '_' + ty);
+        const s = hash(wkey);
         color = s % 3 ? '#7fb062' : '#76a85b';
         if (rand01(s) < 0.3) drawables.push({ key: tx + ty, order: 0, tree: [tx, ty, s] });
       }
@@ -614,10 +624,10 @@ export function render(ctx, state) {
     const L = h * 0.011;
     trace(ctx, [P(b.x0, b.y1), P(b.x1, b.y1), P(b.x1 + L, b.y1 - L), P(b.x1 + L, b.y0 - L), P(b.x0 + L, b.y0 - L), P(b.x0, b.y0)]);
   };
-  shadow(layout.palace, 0, 70);
+  shadow(V(layout.palace), 0, 70);
   for (const p of state.projects) {
     const s = specOf(p);
-    shadow(p.lot, s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
+    shadow(V(p.lot), s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
   }
   ctx.fill();
 
@@ -627,8 +637,8 @@ export function render(ctx, state) {
     glow.addColorStop(0, 'rgba(255, 214, 130, 0.30)');
     glow.addColorStop(1, 'rgba(255, 214, 130, 0)');
     ctx.fillStyle = glow;
-    for (let a = layout.min + 2; a <= layout.max; a += PITCH) {
-      for (let b = layout.min + 2; b <= layout.max; b += PITCH) {
+    for (let a = layout.min; a <= layout.max; a += PITCH) {
+      for (let b = layout.min; b <= layout.max; b += PITCH) {
         const [x, y] = P(a + 0.5, b + 0.5);
         ctx.save();
         ctx.translate(x, y);
@@ -639,10 +649,16 @@ export function render(ctx, state) {
     }
   }
 
-  drawables.push({ key: layout.palace.sortKey, order: 1, palace: true });
-  for (const p of state.projects) drawables.push({ key: p.lot.sortKey, order: 1, project: p });
+  const hall = V(layout.palace);
+  drawables.push({ key: hall.sortKey, order: 1, palace: true, lot: hall });
+  for (const p of state.projects) {
+    const lot = V(p.lot);
+    drawables.push({ key: lot.sortKey, order: 1, project: p, lot });
+  }
   for (const n of state.npcs) {
-    if (!n.hidden) drawables.push({ key: Math.floor(n.pos.x) + Math.floor(n.pos.y), order: 2, npc: n });
+    if (n.hidden) continue;
+    const v = rotate(n.pos.x, n.pos.y, rot);
+    drawables.push({ key: Math.floor(v.x) + Math.floor(v.y), order: 2, npc: n });
   }
   drawables.sort((a, b) => a.key - b.key || a.order - b.order);
 
@@ -652,7 +668,7 @@ export function render(ctx, state) {
     if (d.tree) drawTree(ctx, d.tree[0], d.tree[1], d.tree[2], night);
     else if (d.npc) hits.npcs.push(drawNpc(ctx, d.npc, state));
     else {
-      const lot = d.palace ? layout.palace : d.project.lot;
+      const lot = d.lot;
       const id = d.palace ? '__palace__' : d.project.id;
       const { b, top } = d.palace ? drawPalace(ctx, lot, state) : drawBuilding(ctx, lot, d.project, state);
       const hull = [P(b.x0, b.y1), P(b.x1, b.y1), P(b.x1, b.y0), P(b.x1, b.y0, top), P(b.x0, b.y0, top), P(b.x0, b.y1, top)];
@@ -670,12 +686,25 @@ export function render(ctx, state) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
+  // 重要的先畫（滑鼠指到的、市政府、有人在工作的、規模大的），後面的標籤如果會疊到就不畫，
+  // 滑鼠移上去時再顯示
+  const rank = (l) => {
+    if (state.hoverBuilding === l.id || state.selectedBuilding === l.id) return 0;
+    if (l.palace) return 1;
+    if (l.project.workingCount > 0) return 2;
+    return 3 + { villa: 0, office: 1, house: 2, hut: 3 }[l.project.tier];
+  };
+  labels.sort((a, b) => rank(a) - rank(b));
+  const placed = [];
   for (const l of labels) {
     const hot = state.hoverBuilding === l.id || state.selectedBuilding === l.id;
-    if (!l.palace && zoom < 0.75 && !hot && !(l.project.workingCount > 0)) continue;
-    let text = l.palace ? '總統府' : l.project.name;
-    if (text.length > 22) text = text.slice(0, 21) + '…';
+    let text = l.palace ? t('hall.name') : l.project.name;
+    if (text.length > 18) text = text.slice(0, 17) + '…';
     ctx.font = `600 ${l.palace ? fs * 1.15 : fs}px system-ui, "Microsoft JhengHei", sans-serif`;
+    const half = ctx.measureText(text).width / 2 + 14 / zoom;
+    const box = [l.at[0] - half, l.at[1] - fs * 0.8, l.at[0] + half, l.at[1] + fs * 0.8];
+    if (!hot && placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue;
+    placed.push(box);
     ctx.lineWidth = 3 / zoom;
     ctx.strokeStyle = 'rgba(15,18,35,0.85)';
     ctx.strokeText(text, l.at[0], l.at[1]);

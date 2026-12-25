@@ -1,4 +1,4 @@
-// 城市配置：總統府在中央 (0,0)，專案依建立時間一圈一圈往外蓋。
+// 城市配置：市政府在中央 (0,0)，專案依建立時間一圈一圈往外蓋。
 // 每塊地 2x2 格，地與地之間隔一格道路。
 
 export const PITCH = 3; // 一塊地加一條路的寬度
@@ -32,7 +32,7 @@ export function spiral(n) {
   return out.slice(0, n);
 }
 
-// 總統府正前方保留一條軸線不蓋房子，高樓才不會擋住它：
+// 市政府正前方保留一條軸線不蓋房子，高樓才不會擋住它：
 // 緊鄰的三塊地鋪成廣場，再往外是草地。
 const PLAZA = [[1, 0], [0, 1], [1, 1]];
 function isPlaza(i, j) {
@@ -72,7 +72,8 @@ export function buildLayout(projects) {
   });
   const extent = (ring + 1) * PITCH;
   const plaza = PLAZA.map(([i, j]) => makeLot('__plaza__', i, j));
-  return { palace, plaza, lots, ring, min: -extent, max: extent + PITCH - 1 };
+  // 地面範圍以市政府為中心對稱，旋轉後才會落在同樣的格子上
+  return { palace, plaza, lots, ring, min: -extent - 1, max: extent + PITCH - 1 };
 }
 
 function makeLot(id, i, j) {
@@ -89,6 +90,22 @@ function makeLot(id, i, j) {
     door: { x: ox + 1, y: oy + 2.5 }, // 門口在南側道路上
     sortKey: ox + oy + 2,
   };
+}
+
+// 以市政府中心 (1,1) 為軸，把座標轉 k 個 90 度
+export function rotate(x, y, k) {
+  for (let n = ((k % 4) + 4) % 4; n > 0; n--) [x, y] = [2 - y, x];
+  return { x, y };
+}
+
+// 一塊地在旋轉後的畫面座標裡的位置
+export function viewLot(lot, k) {
+  if (!k) return lot;
+  const a = rotate(lot.x0, lot.y0, k);
+  const b = rotate(lot.x1, lot.y1, k);
+  const x0 = Math.min(a.x, b.x);
+  const y0 = Math.min(a.y, b.y);
+  return { ...lot, x0, y0, x1: x0 + 2, y1: y0 + 2, sortKey: x0 + y0 + 2 };
 }
 
 export function isRoadTile(tx, ty) {

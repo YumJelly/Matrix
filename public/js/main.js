@@ -1,13 +1,11 @@
-import { buildLayout, iso } from './city.js';
+import { buildLayout, iso, rotate } from './city.js';
 import { Npc } from './npc.js';
 import { render, pointInPoly } from './render.js';
+import { t, has, lang, toggleLang } from './i18n.js';
 
 const canvas = document.getElementById('city');
 const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
-
-const TIER = { hut: '店屋', house: '公寓', office: '辦公大樓', villa: '摩天樓' };
-const STATUS = { working: '工作中', idle: '閒置', resting: '休息中', asleep: '睡著了' };
 
 const state = {
   projects: [],
@@ -15,6 +13,7 @@ const state = {
   npcs: [],
   cam: { x: 0, y: 0 },
   zoom: 1,
+  rot: 0,
   night: 0,
   time: 0,
   width: 0,
@@ -27,13 +26,14 @@ const state = {
 };
 const npcMap = new Map();
 let agents = [];
+let sources = [];
 let approvals = [];
 let petitioners = new Set();
 let hits = { buildings: [], npcs: [] };
 let nightMode = 'auto';
 let layoutKey = '';
 let centered = false;
-let openSession = null; // { projectId, id, lastActive }
+let openSession = null; // { key, lastActive }
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -49,14 +49,18 @@ function el(tag, props = {}, ...children) {
 
 function ago(ms) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
-  if (s < 60) return '剛剛';
-  if (s < 3600) return `${Math.floor(s / 60)} 分鐘前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小時前`;
-  return `${Math.floor(s / 86400)} 天前`;
+  if (s < 60) return t('ago.now');
+  if (s < 3600) return t('ago.min', Math.floor(s / 60));
+  if (s < 86400) return t('ago.hour', Math.floor(s / 3600));
+  return t('ago.day', Math.floor(s / 86400));
 }
 
 function size(bytes) {
   return bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
+}
+
+function titleOf(s) {
+  return s.title || t('session.untitled');
 }
 
 // ---- 資料同步 ----
@@ -64,6 +68,10 @@ async function getJson(url, options) {
   const res = await fetch(url, options);
   if (!res.ok) throw new Error(res.status);
   return res.json();
+}
+
+function postJson(url, body) {
+  return getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
 async function pollCity() {
@@ -75,6 +83,7 @@ async function pollCity() {
       state.layout = buildLayout(city.projects);
     }
     agents = city.agents;
+    sources = city.sources || [];
     state.projects = city.projects.map((p) => ({
       ...p,
       lot: state.layout.lots.get(p.id),
@@ -86,9 +95,9 @@ async function pollCity() {
     for (const a of agents) {
       const lot = state.layout.lots.get(a.projectId);
       if (!lot) continue;
-      alive.add(a.id);
-      let npc = npcMap.get(a.id);
-      if (!npc) npcMap.set(a.id, (npc = new Npc(a, lot)));
+      alive.add(a.key);
+      let npc = npcMap.get(a.key);
+      if (!npc) npcMap.set(a.key, (npc = new Npc(a, lot)));
       npc.agent = a;
       npc.lot = lot;
     }
@@ -97,10 +106,10 @@ async function pollCity() {
 
     const working = agents.filter((a) => a.status === 'working').length;
     $('stats').replaceChildren(
-      '專案 ', el('b', { text: city.projects.length }),
-      '　居民 ', el('b', { text: agents.length }),
-      '　工作中 ', el('b', { text: working }),
-      city.demo ? '　（示範資料）' : ''
+      t('stats.projects') + ' ', el('b', { text: city.projects.length }),
+      '　' + t('stats.residents') + ' ', el('b', { text: agents.length }),
+      '　' + t('stats.working') + ' ', el('b', { text: working }),
+      city.demo ? '　' + t('stats.demo') : ''
     );
     if (!centered) {
       centered = true;
@@ -112,7 +121,7 @@ async function pollCity() {
     }
     updatePetitioners();
   } catch {
-    $('stats').textContent = '連不上伺服器';
+    $('stats').textContent = t('stats.offline');
   }
 }
 
@@ -126,13 +135,17 @@ async function pollApprovals() {
   renderDesk();
 }
 
-function updatePetitioners() {
-  petitioners = new Set(approvals.map((a) => a.sessionId).filter((id) => npcMap.has(id)));
-  state.pending = approvals.length;
-}
-
 function findAgent(sessionId) {
   return agents.find((a) => a.id === sessionId) || null;
+}
+
+function updatePetitioners() {
+  petitioners = new Set();
+  for (const a of approvals) {
+    const agent = findAgent(a.sessionId);
+    if (agent && npcMap.has(agent.key)) petitioners.add(agent.key);
+  }
+  state.pending = approvals.length;
 }
 
 // ---- 市長辦公桌 ----
@@ -147,16 +160,8 @@ function renderDesk() {
   const box = $('approvals');
   if (!approvals.length) {
     box.replaceChildren(
-      el('div', { class: 'muted', text: '目前沒有待審批的任務。' }),
-      el(
-        'details',
-        {},
-        el('summary', { text: '任務沒有送到這裡？' }),
-        el('div', {
-          class: 'muted',
-          text: '需要先在 Claude Code 設定裡加入 Matrix 的 hook，agent 要求權限時才會送來這裡。設定方式寫在 README 的「啟用市長審批」。',
-        })
-      )
+      el('div', { class: 'muted', text: t('desk.empty') }),
+      el('details', {}, el('summary', { text: t('desk.helpQ') }), el('div', { class: 'muted', text: t('desk.helpA') }))
     );
     return;
   }
@@ -164,29 +169,23 @@ function renderDesk() {
     ...approvals.map((a) => {
       const agent = findAgent(a.sessionId);
       const send = (decision) =>
-        getJson('/api/approvals/' + a.id, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ decision }),
-        })
+        postJson('/api/approvals/' + a.id, { decision })
           .catch(() => {})
           .then(pollApprovals);
       return el(
         'div',
         { class: 'card' },
-        el('div', {}, el('b', { text: agent ? agent.projectName : a.cwd || '未知專案' })),
-        agent ? el('div', { class: 'muted', text: agent.title }) : null,
-        el('div', { class: 'row' }, el('span', { class: 'chip', text: '想使用 ' + a.toolName }), el('span', { class: 'muted', text: ago(a.createdAt) })),
+        el('div', {}, el('b', { text: agent ? agent.projectName : a.cwd || t('desk.unknown') })),
+        agent ? el('div', { class: 'muted', text: titleOf(agent) }) : null,
+        el('div', { class: 'row' }, el('span', { class: 'chip', text: t('desk.wants', a.toolName) }), el('span', { class: 'muted', text: ago(a.createdAt) })),
         a.input && a.input !== '{}' ? el('pre', { text: a.input }) : null,
         el(
           'div',
           { class: 'actions' },
-          el('button', { class: 'allow', type: 'button', text: '批准', onclick: () => send('allow') }),
-          el('button', { class: 'deny', type: 'button', text: '駁回', onclick: () => send('deny') })
+          el('button', { class: 'allow', type: 'button', text: t('desk.allow'), onclick: () => send('allow') }),
+          el('button', { class: 'deny', type: 'button', text: t('desk.deny'), onclick: () => send('deny') })
         ),
-        agent
-          ? el('button', { class: 'session', type: 'button', style: 'margin:8px 0 0', text: '查看這位居民', onclick: () => showSession(agent.projectId, agent) })
-          : null
+        agent ? el('button', { class: 'session', type: 'button', style: 'margin:8px 0 0', text: t('desk.view'), onclick: () => showSession(agent.projectId, agent) }) : null
       );
     })
   );
@@ -205,13 +204,26 @@ function closeInspector() {
   openSession = null;
 }
 
-function sessionButton(projectId, s) {
+function sessionButton(projectId, s, prefix = '') {
   return el(
     'button',
     { class: 'session', type: 'button', onclick: () => showSession(projectId, s) },
-    el('span', { class: 'title', text: s.title }),
-    el('span', { class: 'muted', text: `${STATUS[s.status]} · ${ago(s.lastActive)}` })
+    el('span', { class: 'title', text: prefix + titleOf(s) }),
+    el('span', { class: 'muted', text: `${s.agent} · ${t('status.' + s.status)} · ${ago(s.lastActive)}` })
   );
+}
+
+async function renameProject(p) {
+  const name = prompt(t('project.renamePrompt'), p.named === 'custom' ? p.name : '');
+  if (name === null) return;
+  try {
+    await postJson('/api/project/name', { id: p.id, name });
+  } catch {
+    return;
+  }
+  await pollCity();
+  const fresh = state.projects.find((x) => x.id === p.id);
+  if (fresh) showProject(fresh);
 }
 
 function showProject(p) {
@@ -220,21 +232,22 @@ function showProject(p) {
   state.selectedNpc = null;
   openInspector(
     el('h3', { text: p.name }),
-    el('div', { class: 'muted', text: p.cwd || p.id }),
+    el('div', { class: 'muted', text: p.cwd || '' }),
+    p.named === 'title' ? el('div', { class: 'muted', text: t('project.autoNamed') }) : null,
     el(
       'div',
       { class: 'row' },
-      el('span', { class: 'chip', text: TIER[p.tier] }),
-      el('span', { class: 'chip', text: `${p.sessionCount} 個 session` }),
+      el('span', { class: 'chip', text: t('tier.' + p.tier) }),
+      el('span', { class: 'chip', text: t('project.sessions', p.sessionCount) }),
       el('span', { class: 'chip', text: size(p.bytes) }),
-      p.workingCount ? el('span', { class: 'chip working', text: `${p.workingCount} 位工作中` }) : null
+      p.workingCount ? el('span', { class: 'chip working', text: t('project.working', p.workingCount) }) : null,
+      el('button', { type: 'button', text: t('project.rename'), onclick: () => renameProject(p) })
     ),
-    el('div', { class: 'muted', text: `最後活動：${ago(p.lastActive)}` }),
-    el('h2', { style: 'margin-top:14px', text: '住在這裡的 agent' }),
+    el('div', { class: 'row' }, ...p.agents.map((a) => el('span', { class: 'chip', text: a }))),
+    el('div', { class: 'muted', text: t('project.last', ago(p.lastActive)) }),
+    el('h2', { style: 'margin-top:14px', text: t('project.residents') }),
     el('div', {}, ...p.sessions.map((s) => sessionButton(p.id, s))),
-    p.sessionCount > p.sessions.length
-      ? el('div', { class: 'muted', text: `只列出最近 ${p.sessions.length} 個。` })
-      : null
+    p.sessionCount > p.sessions.length ? el('div', { class: 'muted', text: t('project.more', p.sessions.length) }) : null
   );
 }
 
@@ -243,47 +256,50 @@ function showPalace() {
   state.selectedBuilding = '__palace__';
   state.selectedNpc = null;
   const working = agents.filter((a) => a.status === 'working');
+  const active = sources.filter((s) => s.sessions > 0);
   openInspector(
-    el('h3', { text: '總統府' }),
-    el('div', { class: 'muted', text: '你是這座城市的市長。需要你批准的任務會出現在左邊的辦公桌，提出請求的居民會走到這裡等你。' }),
+    el('h3', { text: t('hall.name') }),
+    el('div', { class: 'muted', text: t('hall.desc') }),
     el(
       'div',
       { class: 'row' },
-      el('span', { class: 'chip', text: `${state.projects.length} 棟建築` }),
-      el('span', { class: 'chip', text: `${agents.length} 位居民` }),
-      el('span', { class: 'chip', text: `${approvals.length} 件待審批` })
+      el('span', { class: 'chip', text: t('hall.buildings', state.projects.length) }),
+      el('span', { class: 'chip', text: t('hall.residents', agents.length) }),
+      el('span', { class: 'chip', text: t('hall.pending', approvals.length) })
     ),
-    el('h2', { style: 'margin-top:14px', text: '正在工作的居民' }),
+    el('h2', { style: 'margin-top:14px', text: t('hall.sources') }),
+    el('div', { class: 'row' }, ...active.map((s) => el('span', { class: 'chip', text: t('hall.sourceCount', s.label, s.sessions) }))),
+    el('h2', { style: 'margin-top:14px', text: t('hall.working') }),
     working.length
-      ? el('div', {}, ...working.map((a) => sessionButton(a.projectId, { ...a, title: `${a.projectName}｜${a.title}` })))
-      : el('div', { class: 'muted', text: '現在沒有人在工作。' })
+      ? el('div', {}, ...working.map((a) => sessionButton(a.projectId, a, a.projectName + '｜')))
+      : el('div', { class: 'muted', text: t('hall.none') })
   );
 }
 
 function agentKind(s) {
-  const via = { cli: '終端機', 'claude-desktop': '桌面 app', 'claude-vscode': 'VS Code' }[s.entrypoint] || s.entrypoint;
-  return ['Claude Code', s.model, via].filter(Boolean).join(' · ');
+  const via = s.entrypoint ? (has('via.' + s.entrypoint) ? t('via.' + s.entrypoint) : s.entrypoint) : null;
+  return [s.agent, s.model, via].filter(Boolean).join(' · ');
 }
 
 async function showSession(projectId, s) {
   const project = state.projects.find((p) => p.id === projectId);
   state.selectedBuilding = projectId;
-  state.selectedNpc = s.id;
-  openSession = { projectId, id: s.id, lastActive: 0 };
-  const npc = npcMap.get(s.id);
-  const act = s.activity && s.activity.kind === 'tool' ? `最近使用 ${s.activity.name}${s.activity.detail ? '：' + s.activity.detail : ''}` : null;
+  state.selectedNpc = s.key;
+  openSession = { key: s.key, lastActive: 0 };
+  const npc = npcMap.get(s.key);
+  const act = s.activity && s.activity.kind === 'tool' ? t('session.lastTool', s.activity.name) + (s.activity.detail ? '：' + s.activity.detail : '') : null;
   openInspector(
-    el('h3', { text: s.title }),
+    el('h3', { text: titleOf(s) }),
     el('div', { class: 'muted', text: agentKind(s) }),
     el(
       'div',
       { class: 'row' },
-      el('span', { class: 'chip ' + s.status, text: npc ? npc.statusText() : STATUS[s.status] }),
+      el('span', { class: 'chip ' + s.status, text: npc ? npc.statusText() : t('status.' + s.status) }),
       el('span', { class: 'chip', text: ago(s.lastActive) }),
       project ? el('button', { type: 'button', text: '← ' + project.name, onclick: () => showProject(project) }) : null
     ),
     act ? el('div', { class: 'muted', text: act }) : null,
-    el('div', { id: 'chat' }, el('div', { class: 'muted', text: '讀取對話中…' }))
+    el('div', { id: 'chat' }, el('div', { class: 'muted', text: t('session.loading') }))
   );
   await refreshChat(true);
 }
@@ -293,7 +309,7 @@ async function refreshChat(first) {
   const want = openSession;
   let data;
   try {
-    data = await getJson(`/api/session?project=${encodeURIComponent(want.projectId)}&id=${encodeURIComponent(want.id)}`);
+    data = await getJson('/api/session?key=' + encodeURIComponent(want.key));
   } catch {
     return;
   }
@@ -303,18 +319,18 @@ async function refreshChat(first) {
   want.lastActive = data.lastActive;
   const atBottom = first || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   chat.replaceChildren(
-    ...(data.truncated ? [el('div', { class: 'muted', text: '（只顯示最近的對話）' })] : []),
+    ...(data.truncated ? [el('div', { class: 'muted', text: t('session.recent') })] : []),
     ...data.messages.map((m) =>
       el(
         'div',
         { class: 'msg ' + m.role },
-        el('div', { class: 'who', text: (m.role === 'user' ? '你' : 'Agent') + (m.time ? ' · ' + new Date(m.time).toLocaleTimeString() : '') }),
+        el('div', { class: 'who', text: (m.role === 'user' ? t('session.you') : t('session.agent')) + (m.time ? ' · ' + new Date(m.time).toLocaleTimeString() : '') }),
         m.text ? el('div', { class: 'bubble', text: m.text }) : null,
-        ...m.tools.map((t) => el('div', { class: 'tool', text: `▸ ${t.name}${t.summary ? '  ' + t.summary : ''}` }))
+        ...m.tools.map((x) => el('div', { class: 'tool', text: `▸ ${x.name}${x.summary ? '  ' + x.summary : ''}` }))
       )
     )
   );
-  if (!data.messages.length) chat.append(el('div', { class: 'muted', text: '這個 session 還沒有對話。' }));
+  if (!data.messages.length) chat.append(el('div', { class: 'muted', text: t('session.empty') }));
   if (atBottom) chat.scrollTop = chat.scrollHeight;
 }
 
@@ -392,11 +408,51 @@ canvas.addEventListener(
   { passive: false }
 );
 
+// 旋轉地圖：以市政府為軸轉 90 度，畫面中央看到的地方保持不動
+function rotateMap(dir) {
+  const cx = (state.width / 2 - state.cam.x) / state.zoom;
+  const cy = (state.height / 2 - state.cam.y) / state.zoom;
+  const a = cx / 32;
+  const b = cy / 16;
+  const view = rotate((a + b) / 2, (b - a) / 2, dir);
+  state.rot = (state.rot + dir + 4) % 4;
+  const p = iso(view.x, view.y);
+  state.cam.x = state.width / 2 - p.x * state.zoom;
+  state.cam.y = state.height / 2 - p.y * state.zoom;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'q' || e.key === 'Q') rotateMap(-1);
+  else if (e.key === 'e' || e.key === 'E') rotateMap(1);
+  else if (e.key === 'Escape') closeInspector();
+});
+
+function updateTimeButton() {
+  $('daynight').textContent = t('time.label', t('time.' + nightMode));
+}
+
+$('rotate-left').addEventListener('click', () => rotateMap(-1));
+$('rotate-right').addEventListener('click', () => rotateMap(1));
+$('lang').addEventListener('click', toggleLang);
 $('close-inspector').addEventListener('click', closeInspector);
 $('daynight').addEventListener('click', () => {
   nightMode = { auto: 'day', day: 'night', night: 'auto' }[nightMode];
-  $('daynight').textContent = '時間：' + { auto: '自動', day: '白天', night: '夜晚' }[nightMode];
+  updateTimeButton();
 });
+
+// 靜態文字
+document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+$('desk-title').textContent = t('desk.title');
+$('hint').textContent = t('hint');
+$('lang').textContent = t('lang.switch');
+$('rotate-left').title = t('rotate.left');
+$('rotate-right').title = t('rotate.right');
+$('rotate-left').setAttribute('aria-label', t('rotate.left'));
+$('rotate-right').setAttribute('aria-label', t('rotate.right'));
+$('daynight').title = t('time.tip');
+$('close-inspector').setAttribute('aria-label', t('close'));
+updateTimeButton();
 
 function nightFactor() {
   if (nightMode === 'day') return 0;
@@ -445,15 +501,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// 給測試與除錯用：目前畫面上各元素的螢幕座標
-window.__matrix = {
-  state,
-  screenOf(wx, wy) {
-    const p = iso(wx, wy);
-    return [p.x * state.zoom + state.cam.x, p.y * state.zoom + state.cam.y];
-  },
-  hits: () => hits,
-};
+// 給測試與除錯用
+window.__matrix = { state, hits: () => hits, rotateMap };
 
 pollCity();
 pollApprovals();

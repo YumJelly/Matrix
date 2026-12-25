@@ -2,56 +2,62 @@
 // 示範資料：MATRIX_DEMO=1 時使用，不讀取任何真實 session。
 
 const NAMES = [
-  ['web-shop', 'office', 14],
-  ['notes-app', 'house', 5],
-  ['data-pipeline', 'villa', 41],
-  ['blog', 'hut', 1],
-  ['mobile-game', 'office', 22],
-  ['cli-tools', 'house', 6],
-  ['landing-page', 'hut', 2],
-  ['api-gateway', 'office', 18],
-  ['ml-experiments', 'villa', 55],
-  ['docs-site', 'house', 4],
-  ['dotfiles', 'hut', 1],
-  ['chat-bot', 'house', 7],
-  ['scraper', 'hut', 2],
-  ['design-system', 'office', 12],
+  ['web-shop', 'office', 14, 'claude'],
+  ['notes-app', 'house', 5, 'codex'],
+  ['data-pipeline', 'villa', 41, 'claude'],
+  ['blog', 'hut', 1, 'gemini'],
+  ['mobile-game', 'office', 22, 'claude'],
+  ['cli-tools', 'house', 6, 'codex'],
+  ['landing-page', 'hut', 2, 'claude'],
+  ['api-gateway', 'office', 18, 'gemini'],
+  ['ml-experiments', 'villa', 55, 'claude'],
+  ['docs-site', 'house', 4, 'ingest'],
+  ['dotfiles', 'hut', 1, 'claude'],
+  ['chat-bot', 'house', 7, 'codex'],
+  ['scraper', 'hut', 2, 'claude'],
+  ['design-system', 'office', 12, 'claude'],
 ];
+const AGENT = { claude: 'Claude Code', codex: 'Codex CLI', gemini: 'Gemini CLI', ingest: 'my-agent' };
+const MODEL = { claude: 'claude-opus-5-6', codex: 'gpt-5-codex', gemini: 'gemini-3-pro', ingest: 'local-llm' };
+const TITLES = ['Fix login bug', 'Add dark mode', 'Refactor data layer', 'Write unit tests', 'Update dependencies'];
 const TOOLS = ['Bash', 'Edit', 'Read', 'Grep', 'Write'];
 const start = Date.now();
+const renamed = {};
 
 function scanCity() {
   const now = Date.now();
-  const projects = NAMES.map(([name, tier, count], i) => {
+  const projects = NAMES.map(([name, tier, count, provider], i) => {
     const sessions = [];
-    const n = Math.min(count, 3);
-    for (let k = 0; k < n; k++) {
+    for (let k = 0; k < Math.min(count, 3); k++) {
       const seed = i * 7 + k * 3;
       const status = k > 0 ? 'asleep' : ['working', 'idle', 'resting', 'working', 'asleep'][seed % 5];
       const age = { working: 5e3, idle: 6e5, resting: 4e6, asleep: 2e8 }[status];
       sessions.push({
+        key: `${provider}:demo-${i}-${k}`,
         id: `demo-${i}-${k}`,
-        title: ['修正登入錯誤', '新增深色模式', '重構資料層', '寫單元測試', '更新相依套件'][seed % 5],
+        provider,
+        agent: AGENT[provider],
+        title: TITLES[seed % 5],
         agentName: null,
-        model: 'claude-opus-5-6',
-        entrypoint: 'cli',
-        version: 'demo',
+        model: MODEL[provider],
+        entrypoint: null,
         activity: status === 'working' ? { kind: 'tool', name: TOOLS[seed % 5], detail: 'npm test' } : { kind: 'text' },
-        lastPrompt: null,
-        cwd: `/home/demo/${name}`,
         lastActive: now - age,
         status,
       });
     }
+    const id = 'p' + String(i).padStart(12, '0');
     return {
-      id: `demo-${name}`,
-      name,
+      id,
+      name: renamed[id] || name,
+      named: renamed[id] ? 'custom' : 'folder',
       cwd: `/home/demo/${name}`,
       sessionCount: count,
       bytes: count * 3e6,
       firstSeen: start - (NAMES.length - i) * 864e5,
       lastActive: sessions[0].lastActive,
       tier,
+      agents: [AGENT[provider]],
       sessions,
     };
   });
@@ -59,23 +65,29 @@ function scanCity() {
   for (const p of projects) {
     for (const s of p.sessions) if (s.status !== 'asleep') agents.push({ ...s, projectId: p.id, projectName: p.name });
   }
-  return { root: '(示範資料)', now, projects, agents, demo: true };
+  return { now, projects, agents, demo: true, sources: Object.entries(AGENT).map(([id, label]) => ({ id, label, sessions: 1 })) };
 }
 
-function getSession(projectId, sessionId) {
+function getSession(key) {
   const t = new Date().toISOString();
   return {
-    projectId,
-    sessionId,
+    key,
     lastActive: Date.now(),
     truncated: false,
     messages: [
-      { role: 'user', time: t, text: '登入頁在手機上按鈕會跑版，幫我修一下。', tools: [] },
-      { role: 'assistant', time: t, text: '我先看一下登入頁的樣式。', tools: [{ name: 'Read', summary: 'src/pages/login.css' }] },
+      { role: 'user', time: t, text: 'The login button overflows on mobile. Can you fix it?', tools: [] },
+      { role: 'assistant', time: t, text: 'Let me look at the login page styles first.', tools: [{ name: 'Read', summary: 'src/pages/login.css' }] },
       { role: 'assistant', time: t, text: '', tools: [{ name: 'Edit', summary: 'src/pages/login.css' }] },
-      { role: 'assistant', time: t, text: '按鈕的寬度寫死了 320px，我改成跟著容器寬度走，並跑過測試。', tools: [{ name: 'Bash', summary: 'npm test' }] },
+      { role: 'assistant', time: t, text: 'The button had a fixed 320px width. It now follows its container, and the tests pass.', tools: [{ name: 'Bash', summary: 'npm test' }] },
     ],
   };
 }
 
-module.exports = { scanCity, getSession, ROOT: '(示範資料)' };
+function rename(id, name) {
+  name = String(name || '').trim().slice(0, 40);
+  if (name) renamed[id] = name;
+  else delete renamed[id];
+  return true;
+}
+
+module.exports = { scanCity, getSession, rename, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };

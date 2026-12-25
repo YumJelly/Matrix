@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const DEMO = process.env.MATRIX_DEMO === '1';
-const source = DEMO ? require('./demo') : require('./scan');
+const source = DEMO ? require('./demo') : require('./city');
 const PORT = Number(process.env.MATRIX_PORT) || 4317;
 const HOST = '127.0.0.1';
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -137,7 +137,7 @@ async function handle(req, res) {
   }
 
   if (req.method === 'GET' && p === '/api/session') {
-    const data = await source.getSession(url.searchParams.get('project') || '', url.searchParams.get('id') || '');
+    const data = await source.getSession(url.searchParams.get('key') || '');
     return data ? sendJson(res, 200, data) : sendJson(res, 404, { error: 'not found' });
   }
 
@@ -155,6 +155,19 @@ async function handle(req, res) {
       if (!res.writableEnded) approvals.delete(id);
     });
     return;
+  }
+
+  // 幫建築改名（空字串代表恢復自動名稱）
+  if (req.method === 'POST' && p === '/api/project/name') {
+    const body = await readJson(req);
+    const ok = source.rename(String(body.id || ''), body.name);
+    return sendJson(res, ok ? 200 : 400, { ok });
+  }
+
+  // 通用接入：任何平台的 agent 都能把事件送進來
+  if (req.method === 'POST' && p === '/api/ingest') {
+    const error = await source.ingest(await readJson(req));
+    return error ? sendJson(res, 400, { error }) : sendJson(res, 200, { ok: true });
   }
 
   const m = req.method === 'POST' && p.match(/^\/api\/approvals\/([\w-]+)$/);
@@ -179,5 +192,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Matrix 已啟動：http://${HOST}:${PORT}`);
-  console.log(`資料來源：${source.ROOT}`);
+  for (const line of source.describe()) console.log('  ' + line);
 });
