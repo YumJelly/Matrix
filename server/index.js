@@ -1,16 +1,27 @@
 'use strict';
 // Matrix 本機伺服器：提供城市資料、對話內容與審批佇列。
-// 只綁定 127.0.0.1，不對外開放。
+// 預設只綁定 127.0.0.1。設定 MATRIX_LAN=1 才會開放給區域網路，
+// 這時其他裝置要先輸入密碼，而且只能看，不能審批、改名或拆除。
+// 只會綁定私有網段的位址（192.168.x.x 等），不綁 0.0.0.0，免得電腦同時有公開 IP 時被外面連到。
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 
 const DEMO = process.env.MATRIX_DEMO === '1';
 const source = DEMO ? require('./demo') : require('./city');
 const PORT = Number(process.env.MATRIX_PORT) || 4317;
-const HOST = '127.0.0.1';
+const LAN = process.env.MATRIX_LAN === '1';
+// 區域網路模式的密碼：可用 MATRIX_PASSWORD 指定，否則每次啟動隨機產生
+const PASSWORD = LAN ? process.env.MATRIX_PASSWORD || crypto.randomBytes(9).toString('base64url') : null;
+const SESSION_MS = 12 * 60 * 60 * 1000;
+// 「記住這台裝置」的 cookie 效期。瀏覽器最多只接受約 400 天，所以每次開啟頁面時會續期。
+const DEVICE_MAX_AGE = 400 * 24 * 60 * 60;
+const DEVICES_FILE = path.join(require('./util').HOME, 'devices.json');
+const MAX_FAILS = 5;
+const LOCK_MS = 5 * 60 * 1000;
 const PUBLIC = path.join(__dirname, '..', 'public');
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_BODY = 1024 * 1024;
@@ -107,6 +118,145 @@ function isLocalRequest(req) {
   return true;
 }
 
+// ---- 區域網路模式 ----
+function isLoopback(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
+// 這台電腦在私有網段（10.x、172.16–31.x、192.168.x）的位址；公開 IP 與 169.254 不算
+function findLanAddresses() {
+  const isPrivate = (a) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a);
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const i of list || []) if (i.family === 'IPv4' && !i.internal && isPrivate(i.address)) out.push(i.address);
+  }
+  return out;
+}
+const LAN_ADDRESSES = LAN ? findLanAddresses() : [];
+
+// 遠端請求的 Host 必須是這台電腦自己的 IP（擋 DNS rebinding），Origin 要和 Host 一致
+function isValidLanRequest(req) {
+  const host = String(req.headers.host || '');
+  const m = host.match(/^(\d+\.\d+\.\d+\.\d+)(:\d+)?$/);
+  if (!m || !LAN_ADDRESSES.includes(m[1])) return false;
+  const origin = req.headers.origin;
+  if (origin && origin !== 'http://' + host) return false;
+  if (req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json')) return false;
+  return true;
+}
+
+const sessions = new Map(); // token -> 到期時間
+const fails = new Map(); // ip -> { count, last, until }
+
+// 記住的裝置：只存 token 的雜湊，重啟伺服器或換密碼後仍然有效。刪掉 devices.json 並重啟就全部作廢。
+let devices = [];
+try {
+  const data = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8'));
+  if (Array.isArray(data)) devices = data.filter((d) => d && typeof d.hash === 'string');
+} catch {}
+
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const deviceCookie = (token) => `matrix_device=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${DEVICE_MAX_AGE}`;
+
+function rememberDevice(req) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  devices.push({
+    hash: hashToken(token),
+    ip: req.socket.remoteAddress || '',
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
+    addedAt: new Date().toISOString(),
+  });
+  fs.mkdirSync(path.dirname(DEVICES_FILE), { recursive: true });
+  fs.writeFileSync(DEVICES_FILE, JSON.stringify(devices, null, 2));
+  return token;
+}
+
+function deviceToken(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)matrix_device=([\w-]+)/);
+  if (!m) return null;
+  const hash = hashToken(m[1]);
+  return devices.some((d) => d.hash === hash) ? m[1] : null;
+}
+
+function hasSession(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)matrix_session=([\w-]+)/);
+  if (!m) return false;
+  const exp = sessions.get(m[1]);
+  if (!exp) return false;
+  if (exp < Date.now()) {
+    sessions.delete(m[1]);
+    return false;
+  }
+  return true;
+}
+
+function samePassword(input) {
+  const h = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  return crypto.timingSafeEqual(h(input), h(PASSWORD));
+}
+
+async function login(req, res) {
+  const ip = req.socket.remoteAddress || '';
+  const f = fails.get(ip);
+  if (f && f.until > Date.now()) return sendJson(res, 429, { error: 'locked' });
+  const body = await readJson(req);
+  if (typeof body.password !== 'string' || !samePassword(body.password)) {
+    const now = Date.now();
+    const count = (f && f.last > now - LOCK_MS ? f.count : 0) + 1;
+    fails.set(ip, { count, last: now, until: count >= MAX_FAILS ? now + LOCK_MS : 0 });
+    return sendJson(res, 401, { error: 'wrong password' });
+  }
+  fails.delete(ip);
+  const token = crypto.randomBytes(24).toString('base64url');
+  sessions.set(token, Date.now() + SESSION_MS);
+  const cookies = [`matrix_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`];
+  if (body.remember === true) cookies.push(deviceCookie(rememberDevice(req)));
+  res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store', 'Set-Cookie': cookies });
+  res.end('{"ok":true}');
+}
+
+const LOGIN_PAGE = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Matrix</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#141a2b;color:#e8ecf5;font-family:system-ui,sans-serif}
+form{display:grid;gap:12px;width:min(300px,84vw)}h1{font-size:20px;letter-spacing:.2em;color:#f2b632;margin:0}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #3a4563;background:#1e2740;color:inherit}
+button{background:#f2b632;color:#141a2b;border:0;font-weight:600}label{display:flex;gap:8px;align-items:center;font-size:14px}label input{width:18px;height:18px;padding:0}p{margin:0;font-size:13px;color:#9aa5c0;min-height:1.3em}</style></head>
+<body><form id="f"><h1>MATRIX</h1><input id="p" type="password" placeholder="密碼 Password" autofocus autocomplete="current-password">
+<label><input id="r" type="checkbox" checked>記住這台裝置 Remember this device</label>
+<button>進入 Enter</button><p id="m"></p></form>
+<script>document.getElementById('f').onsubmit=async(e)=>{e.preventDefault();
+const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value,remember:document.getElementById('r').checked})});
+if(r.ok)location.reload();else document.getElementById('m').textContent=r.status===429?'嘗試太多次，請稍後再試。Too many attempts.':'密碼錯誤。Wrong password.';};</script></body></html>`;
+
+// 回傳 true 表示請求已經處理完（拒絕、登入或顯示登入頁）
+async function gateRemote(req, res, p) {
+  if (!LAN || !isValidLanRequest(req)) {
+    sendJson(res, 403, { error: 'forbidden' });
+    return true;
+  }
+  if (req.method === 'POST' && p === '/api/login') {
+    await login(req, res);
+    return true;
+  }
+  const device = deviceToken(req);
+  // 記住的裝置每次開啟頁面時續期 cookie
+  if (device && req.method === 'GET' && p === '/') res.setHeader('Set-Cookie', deviceCookie(device));
+  if (!device && !hasSession(req)) {
+    if (req.method === 'GET' && !p.startsWith('/api/')) {
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
+      res.end(LOGIN_PAGE);
+    } else sendJson(res, 401, { error: 'login required' });
+    return true;
+  }
+  // 遠端裝置唯讀：審批、改名、拆除、接入都只能在這台電腦上做
+  if (req.method !== 'GET') {
+    sendJson(res, 403, { error: 'read only' });
+    return true;
+  }
+  return false;
+}
+
 function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.normalize(path.join(PUBLIC, rel));
@@ -128,9 +278,11 @@ function serveStatic(req, res, pathname) {
 }
 
 async function handle(req, res) {
-  if (!isLocalRequest(req)) return sendJson(res, 403, { error: 'forbidden' });
-  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const p = url.pathname;
+  if (!isLoopback(req)) {
+    if (await gateRemote(req, res, p)) return;
+  } else if (!isLocalRequest(req)) return sendJson(res, 403, { error: 'forbidden' });
 
   if (req.method === 'GET' && p === '/api/city') {
     return sendJson(res, 200, await source.scanCity());
@@ -190,14 +342,25 @@ async function handle(req, res) {
   sendJson(res, 404, { error: 'not found' });
 }
 
-const server = http.createServer((req, res) => {
+function onRequest(req, res) {
   handle(req, res).catch((err) => {
     if (!res.headersSent) sendJson(res, 500, { error: String(err && err.message) });
     else res.end();
   });
-});
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`Matrix 已啟動：http://${HOST}:${PORT}`);
+http.createServer(onRequest).listen(PORT, '127.0.0.1', () => {
+  console.log(`Matrix 已啟動：http://127.0.0.1:${PORT}`);
   for (const line of source.describe()) console.log('  ' + line);
+  if (!LAN) return;
+  if (!LAN_ADDRESSES.length) return console.log('  區域網路模式：找不到私有網段的位址，沒有對外開放。');
+  console.log('  區域網路模式已開啟（其他裝置唯讀；連線沒有加密，只在信任的網路使用）：');
+  for (const a of LAN_ADDRESSES) {
+    http
+      .createServer(onRequest)
+      .on('error', (e) => console.log(`    無法綁定 ${a}：${e.message}`))
+      .listen(PORT, a, () => console.log(`    http://${a}:${PORT}`));
+  }
+  console.log(`  密碼：${PASSWORD}`);
+  if (devices.length) console.log(`  已記住 ${devices.length} 台裝置，不用再輸入密碼（要全部作廢：刪除 ${DEVICES_FILE} 後重新啟動）`);
 });

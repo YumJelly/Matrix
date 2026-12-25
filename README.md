@@ -146,9 +146,26 @@ Other platforms can use the same desk: `POST /api/hook/permission` with `{"sessi
 
 ## Privacy and security
 
-- The server binds to `127.0.0.1` only and rejects requests coming from other websites.
+- By default the server binds to `127.0.0.1` only and rejects requests coming from other websites.
 - Session logs are read, never written. Nothing leaves your machine.
 - Conversations can contain secrets. Mind this before sharing your screen or a screenshot.
+
+## Let other devices on your network watch
+
+By default only this computer can see the city. To let a phone or another computer on the same local network watch too, start with:
+
+```
+npm run lan
+```
+
+It prints the address for other devices (for example `http://192.168.1.20:4317`) and a password. The password is regenerated on every start; set the `MATRIX_PASSWORD` environment variable to keep one.
+
+- Other devices are view-only: approving, renaming and demolishing only work on the computer that runs Matrix.
+- Only private-network addresses are opened (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`). If the computer also has a public IP, that side stays closed.
+- The connection is not encrypted, so the password and the conversations travel in plain text. Use it only on a network you trust, never on public Wi-Fi.
+- With "Remember this device" ticked at login (the default), that browser on that device never needs the password again, even after a restart or a password change. Remembered devices are listed in `~/.matrix/devices.json`; delete that file and restart to revoke them all. Clearing the browser's cookies also makes the device forgotten.
+- Five wrong passwords in a row lock that device out for 5 minutes.
+- On Windows the firewall may ask the first time; allow "Private networks" or other devices cannot connect.
 
 ## Configuration
 

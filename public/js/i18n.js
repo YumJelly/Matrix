@@ -2,6 +2,7 @@
 
 const dict = {
   zh: {
+    'readonly': '這台裝置只能觀看。審批、改名與拆除要在執行 Matrix 的那台電腦上做。',
     'desk.title': '市長辦公桌',
     'desk.empty': '目前沒有待審批的任務。',
     'desk.helpQ': '任務沒有送到這裡？',
@@ -83,6 +84,7 @@ const dict = {
     'via.claude-vscode': 'VS Code',
   },
   en: {
+    'readonly': 'This device is view-only. Approve, rename and demolish on the computer that runs Matrix.',
     'desk.title': "Mayor's desk",
     'desk.empty': 'Nothing is waiting for your approval.',
     'desk.helpQ': 'Requests not showing up here?',

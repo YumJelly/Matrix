@@ -67,12 +67,17 @@ function titleOf(s) {
 // ---- 資料同步 ----
 async function getJson(url, options) {
   const res = await fetch(url, options);
+  if (res.status === 401) location.reload(); // 區域網路模式的登入過期了
   if (!res.ok) throw new Error(res.status);
   return res.json();
 }
 
 function postJson(url, body) {
-  return getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch((e) => {
+    // 從區域網路連進來的裝置只能看
+    if (e.message === '403') alert(t('readonly'));
+    throw e;
+  });
 }
 
 async function pollCity() {
