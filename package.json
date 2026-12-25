@@ -1,0 +1,13 @@
+{
+  "name": "matrix",
+  "version": "0.1.0",
+  "description": "把 AI agent 的工作變成一座城市：每個專案是一棟建築，每個 agent 是一位居民，你是市長。",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node -e \"process.env.MATRIX_DEMO='1';require('./server/index.js')\""
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matrix</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="city"></canvas>
+
+<header id="topbar">
+  <h1>MATRIX</h1>
+  <div id="stats"></div>
+  <button id="daynight" type="button" title="切換白天／夜晚">時間：自動</button>
+</header>
+
+<aside id="desk">
+  <h2>市長辦公桌 <span id="pending-count" class="badge" hidden>0</span></h2>
+  <div id="approvals"></div>
+</aside>
+
+<aside id="inspector" hidden>
+  <button id="close-inspector" type="button" aria-label="關閉">×</button>
+  <div id="inspector-body"></div>
+</aside>
+
+<div id="hint">拖曳移動　滾輪縮放　點建築或居民查看</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
