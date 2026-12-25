@@ -6,7 +6,7 @@ const canvas = document.getElementById('city');
 const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
 
-const TIER = { hut: '小屋', house: '房子', office: '辦公室', villa: '別墅' };
+const TIER = { hut: '店屋', house: '公寓', office: '辦公大樓', villa: '摩天樓' };
 const STATUS = { working: '工作中', idle: '閒置', resting: '休息中', asleep: '睡著了' };
 
 const state = {
@@ -104,8 +104,11 @@ async function pollCity() {
     );
     if (!centered) {
       centered = true;
+      // 一開始讓整座城市剛好放進畫面
+      const span = (state.layout.max - state.layout.min + 1) * 64;
+      state.zoom = Math.max(0.5, Math.min(1.8, Math.min(state.width / span, (state.height - 120) / (span / 2 + 200))));
       state.cam.x = state.width / 2;
-      state.cam.y = state.height / 2 - 40;
+      state.cam.y = state.height / 2 - 16 * state.zoom;
     }
     updatePetitioners();
   } catch {

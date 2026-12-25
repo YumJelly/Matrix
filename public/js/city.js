@@ -32,10 +32,11 @@ export function spiral(n) {
   return out.slice(0, n);
 }
 
-// 總統府正前方的三塊地保留為廣場，不蓋房子
+// 總統府正前方保留一條軸線不蓋房子，高樓才不會擋住它：
+// 緊鄰的三塊地鋪成廣場，再往外是草地。
 const PLAZA = [[1, 0], [0, 1], [1, 1]];
 function isPlaza(i, j) {
-  return PLAZA.some(([a, b]) => a === i && b === j);
+  return i >= 0 && j >= 0 && i + j >= 1 && Math.abs(i - j) <= 1;
 }
 
 function angle([i, j]) {
