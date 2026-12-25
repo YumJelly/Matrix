@@ -61,12 +61,14 @@ export function rand01(seed) {
 }
 
 export function buildLayout(projects) {
-  const cells = spiral(projects.length);
+  // 每個專案的地塊編號由伺服器固定下來，拆掉一棟不會讓其他建築搬家
+  const slotOf = (p, k) => (Number.isInteger(p.slot) ? p.slot : k);
+  const cells = spiral(projects.reduce((m, p, k) => Math.max(m, slotOf(p, k) + 1), 0));
   const lots = new Map();
   let ring = 1;
   const palace = makeLot('__palace__', 0, 0);
   projects.forEach((p, k) => {
-    const [i, j] = cells[k];
+    const [i, j] = cells[slotOf(p, k)];
     ring = Math.max(ring, Math.abs(i), Math.abs(j));
     lots.set(p.id, makeLot(p.id, i, j));
   });

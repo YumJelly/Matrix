@@ -202,3 +202,58 @@ summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
   #inspector { width: min(400px, calc(100% - 24px)); }
   #hint { display: none; }
 }
+
+.title-row { display: flex; align-items: center; gap: 6px; margin-right: 34px; margin-bottom: 4px; flex-wrap: wrap; }
+.title-row h3 { margin: 0; padding: 0; min-width: 0; }
+.icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.icon:hover { color: var(--accent); }
+.rename {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.title-row .muted { flex-basis: 100%; }
+.path {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  text-align: left;
+  color: var(--muted);
+  font-size: 12.5px;
+  background: transparent;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.path:hover { color: var(--text); background: transparent; text-decoration: underline; }
+.danger-zone { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.danger-zone .muted { margin-top: 6px; }
+.danger-zone .actions { margin-top: 8px; }
+.demolish { color: #ff9aa2; border-color: rgba(230, 57, 70, 0.5); background: transparent; }
+.demolish:hover { background: rgba(230, 57, 70, 0.25); }
+.rebuild {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rebuild .title { overflow-wrap: anywhere; }

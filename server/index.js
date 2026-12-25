@@ -164,6 +164,13 @@ async function handle(req, res) {
     return sendJson(res, ok ? 200 : 400, { ok });
   }
 
+  // 拆除（archived: true）或重建（false）一棟建築
+  if (req.method === 'POST' && p === '/api/project/archive') {
+    const body = await readJson(req);
+    const ok = source.archive(String(body.id || ''), body.archived === true);
+    return sendJson(res, ok ? 200 : 400, { ok });
+  }
+
   // 通用接入：任何平台的 agent 都能把事件送進來
   if (req.method === 'POST' && p === '/api/ingest') {
     const error = await source.ingest(await readJson(req));

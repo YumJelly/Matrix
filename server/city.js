@@ -17,7 +17,9 @@ const WORKING_MS = 90 * 1000;
 const IDLE_MS = 30 * 60 * 1000;
 const RESTING_MS = 24 * 60 * 60 * 1000;
 const LISTED = 30;
-const NAMES_FILE = path.join(HOME, 'names.json');
+const NAMES_FILE = path.join(HOME, 'names.json'); // 使用者取的建築名稱
+const ARCHIVE_FILE = path.join(HOME, 'archived.json'); // 已拆除的建築：id -> 拆除時間
+const LOTS_FILE = path.join(HOME, 'lots.json'); // 每棟建築佔用的地塊編號
 
 let refs = new Map(); // session key -> { provider, ref }
 
@@ -71,14 +73,21 @@ function nameOf(cwd, sessions, override) {
   return { name: base || '?', named: 'folder' };
 }
 
-function readNames() {
+function readJson(file) {
   try {
-    const data = JSON.parse(fs.readFileSync(NAMES_FILE, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     return data && typeof data === 'object' ? data : {};
   } catch {
     return {};
   }
 }
+
+function writeJson(file, data) {
+  fs.mkdirSync(HOME, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+}
+
+const readNames = () => readJson(NAMES_FILE);
 
 function rename(projectId, name) {
   if (!/^p[0-9a-f]{12}$/.test(projectId)) return false;
@@ -86,8 +95,23 @@ function rename(projectId, name) {
   name = String(name || '').trim().slice(0, 40);
   if (name) names[projectId] = name;
   else delete names[projectId];
-  fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(NAMES_FILE, JSON.stringify(names, null, 2));
+  writeJson(NAMES_FILE, names);
+  return true;
+}
+
+// 拆除或重建一棟建築。拆除只是把它從城市裡收起來，session 紀錄完全不動。
+function archive(projectId, flag) {
+  if (!/^p[0-9a-f]{12}$/.test(projectId)) return false;
+  const archived = readJson(ARCHIVE_FILE);
+  if (flag) {
+    archived[projectId] = Date.now();
+    const lots = readJson(LOTS_FILE);
+    if (projectId in lots) {
+      delete lots[projectId]; // 把地讓出來給之後的新建築
+      writeJson(LOTS_FILE, lots);
+    }
+  } else delete archived[projectId];
+  writeJson(ARCHIVE_FILE, archived);
   return true;
 }
 
@@ -162,8 +186,42 @@ async function scanCity() {
   }
   projects.sort((a, b) => a.firstSeen - b.firstSeen || a.id.localeCompare(b.id));
 
-  const agents = [];
+  // 已拆除的建築不出現在城市裡。拆除之後如果那個專案又有新的活動，代表它又開工了，自動蓋回來。
+  const archived = readJson(ARCHIVE_FILE);
+  const visible = [];
+  const demolished = [];
+  let archiveChanged = false;
   for (const p of projects) {
+    const at = archived[p.id];
+    if (at && p.lastActive <= at) demolished.push({ id: p.id, name: p.name, tier: p.tier, sessionCount: p.sessionCount, archivedAt: at });
+    else {
+      if (at) {
+        delete archived[p.id];
+        archiveChanged = true;
+      }
+      visible.push(p);
+    }
+  }
+  if (archiveChanged) writeJson(ARCHIVE_FILE, archived);
+
+  // 每棟建築的地塊固定下來：拆掉一棟不會讓其他建築搬家，新建築會先補進空地。
+  const lots = readJson(LOTS_FILE);
+  const used = new Set(Object.values(lots));
+  let lotsChanged = false;
+  for (const p of visible) {
+    if (!(p.id in lots)) {
+      let k = 0;
+      while (used.has(k)) k++;
+      lots[p.id] = k;
+      used.add(k);
+      lotsChanged = true;
+    }
+    p.slot = lots[p.id];
+  }
+  if (lotsChanged) writeJson(LOTS_FILE, lots);
+
+  const agents = [];
+  for (const p of visible) {
     for (const s of p.sessions) {
       if (s.status !== 'asleep') agents.push({ ...s, projectId: p.id, projectName: p.name });
     }
@@ -172,7 +230,8 @@ async function scanCity() {
 
   return {
     now,
-    projects,
+    projects: visible,
+    demolished,
     agents: agents.slice(0, 80),
     sources: providers.map((p, i) => ({ id: p.id, label: p.label, sessions: found[i].length })),
   };
@@ -187,4 +246,4 @@ async function getSession(key, limit = 60) {
   return { key, lastActive: data.lastActive, truncated: data.truncated, messages: data.messages.slice(-limit) };
 }
 
-module.exports = { scanCity, getSession, rename, ingest: ingest.append, describe: () => providers.map((p) => `${p.label}: ${p.root}`) };
+module.exports = { scanCity, getSession, rename, archive, ingest: ingest.append, describe: () => providers.map((p) => `${p.label}: ${p.root}`) };

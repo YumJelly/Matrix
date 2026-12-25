@@ -1,0 +1,69 @@
+# Matrix：給接手的 Claude
+
+這份文件讓新的 session 不用重讀整段歷史就能接著做。使用方式與功能說明在 `README.zh-TW.md`，這裡只寫 README 沒有的東西。
+
+## 和使用者合作
+
+- 用繁體中文回覆。程式裡的註解也是中文。
+- 使用者要的是「打開就能用的成品」，不是計畫書。做完要自己在瀏覽器裡實際操作驗證，再回報。
+- 沒驗證過的要明講（例如 Codex、Gemini 的讀取程式目前只用手寫範例檔測過）。
+- 設計上的決定可以自己做，做完說明理由即可；使用者會直接說哪裡不對。
+
+## 專案是什麼
+
+把 AI agent 的工作畫成一座等角視角的城市。專案是建築，session 是居民，使用者是市長，在畫面上審批 agent 的權限請求。致敬的是「模擬世界裡的居民」這個概念，不使用電影的角色、美術或標誌性畫面。
+
+- 沒有相依套件、沒有建置步驟。Node 18 以上，`npm start` 後開 `http://127.0.0.1:4317`。
+- `npm run demo` 用假資料，不讀任何真實紀錄。測試會改動狀態的功能（拆除、改名）時用它，或把 `MATRIX_HOME` 指到暫存資料夾，不要動使用者真正的 `~/.matrix`。
+- Repo：<https://github.com/YumJelly/Matrix>，分支 `main`。
+
+## 架構
+
+```
+server/index.js       HTTP 伺服器、路由、審批佇列（只綁 127.0.0.1，擋跨站請求）
+server/city.js        把各 provider 的 session 依工作資料夾分組成建築；命名、拆除、地塊配置
+server/providers/     每個平台一個讀取程式：claude、codex、gemini、ingest（通用 HTTP 接入）
+server/util.js        讀大檔案的頭尾、快取、共用小工具
+server/demo.js        示範資料，介面與 city.js 相同
+hooks/matrix-approve.js  Claude Code 的 PermissionRequest hook
+public/js/city.js     地塊配置、等角投影、旋轉、沿道路的路線
+public/js/render.js   所有繪製（Canvas 2D，沒有圖檔）
+public/js/npc.js      居民的行為
+public/js/main.js     資料輪詢、面板、輸入
+public/js/i18n.js     中英文字表
+```
+
+幾個改程式前要知道的設計：
+
+- **對 session 紀錄只讀不寫。** 拆除、改名都只寫 `~/.matrix`，不碰 agent 的檔案。這是刻意的，不要加會刪紀錄的功能。
+- **建築的 id** 是「正規化後的工作資料夾路徑」的雜湊，所以換一台電腦（路徑不同）id 就不同，`~/.matrix` 裡的名稱與地塊設定不能跨機器搬。
+- **地塊固定**：`lots.json` 記每棟建築的地塊編號，拆掉一棟其他的不會搬家，新建築補進空地。
+- **旋轉**是把世界座標以市政府中心 (1,1) 轉 90 度後再投影；地面範圍刻意做成對這個中心對稱。繪製程式都假設看得到的是南面與東面，所以不要改成任意角度。
+- **畫面排序**用格子座標的和（x+y），建築取最前面那一格。居民只走在道路上，所以這個簡單的排序是對的。
+- **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
+- **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。
+- 程式碼裡有些名稱還叫 `palace`、`villa`、`hut`，那是早期的命名（總統府、別墅、小屋），介面上已經是市政府、摩天樓、店屋。
+
+## 目前狀態
+
+已完成：城市與天際線美術、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語。
+
+還沒驗證：
+
+- 審批的 hook 只用模擬請求測過，沒有在真實的 Claude Code 權限請求上跑過。使用者也還沒在自己的設定裡啟用它。
+- Codex CLI、Gemini CLI 的讀取程式只用手寫範例檔測過，使用者的電腦上沒有裝這兩個工具。
+
+還沒做（使用者提過或很可能會要的）：
+
+- 子 agent 顯示成獨立居民（紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`）。
+- 在畫面上回覆 agent 或指派新任務。
+- 只收起單一對話（目前拆除是以整棟建築為單位）。
+- 拆除沒有動畫。
+
+## 驗證方式
+
+沒有自動測試。改完後：
+
+1. `node --check` 檢查 `server/` 與 `hooks/`；`public/js/` 用 `node --check --input-type=module < 檔案`。
+2. 啟動伺服器，在瀏覽器裡實際操作改到的功能，白天與夜晚都看（頂欄的「時間」按鈕）。
+3. 頁面上有 `window.__matrix`（`state`、`hits()`、`rotateMap()`），可以用來找出某棟建築在畫面上的座標。

@@ -83,7 +83,9 @@ To add a reader for another tool's log files, add a file in `server/providers/` 
 
 ## City rules
 
-**Building names.** A building is named after its folder. If the folder name is machine-generated (for example `scratch-2026-10-24-ee7320`), the building is named after its latest conversation instead. Two folders with the same name get their parent folder appended. To choose a name yourself, click the building and press **Rename**; your names are kept in `~/.matrix/names.json`.
+**Building names.** A building is named after its folder. If the folder name is machine-generated (for example `scratch-2026-10-24-ee7320`), the building is named after its latest conversation instead. Two folders with the same name get their parent folder appended. To choose a name yourself, click the building and press the pencil next to its name (Enter saves, Esc cancels, an empty name goes back to the automatic one); your names are kept in `~/.matrix/names.json`.
+
+**Demolishing.** When a project is finished, click its building and press **Demolish this building** (it asks once more before doing it). This only removes the building from the city: no conversation is deleted and nothing in the project changes. The lot stays empty and the other buildings stay where they are; the next new project is built on the empty lot. A demolished building comes back on its own when its project becomes active again, and you can rebuild it by hand from the City Hall panel.
 
 **Building size** comes from a score: total log size in MB plus half the number of sessions.
 
@@ -153,7 +155,7 @@ Other platforms can use the same desk: `POST /api/hook/permission` with `{"sessi
 | Environment variable | Default | Purpose |
 |---|---|---|
 | `MATRIX_PORT` | `4317` | Server port (the hook script reads it too) |
-| `MATRIX_HOME` | `~/.matrix` | Matrix's own data: building names, ingested events |
+| `MATRIX_HOME` | `~/.matrix` | Matrix's own data: building names, demolished buildings, lot assignments, ingested events |
 | `MATRIX_CLAUDE_DIR` | `~/.claude/projects` | Claude Code session logs |
 | `CODEX_HOME` | `~/.codex` | Codex CLI home |
 | `GEMINI_HOME` | `~/.gemini` | Gemini CLI home |

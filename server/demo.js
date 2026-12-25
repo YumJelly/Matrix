@@ -23,6 +23,7 @@ const TITLES = ['Fix login bug', 'Add dark mode', 'Refactor data layer', 'Write 
 const TOOLS = ['Bash', 'Edit', 'Read', 'Grep', 'Write'];
 const start = Date.now();
 const renamed = {};
+const archived = {};
 
 function scanCity() {
   const now = Date.now();
@@ -57,15 +58,18 @@ function scanCity() {
       firstSeen: start - (NAMES.length - i) * 864e5,
       lastActive: sessions[0].lastActive,
       tier,
+      slot: i,
       agents: [AGENT[provider]],
       sessions,
     };
   });
+  const visible = projects.filter((p) => !archived[p.id]);
+  const demolished = projects.filter((p) => archived[p.id]).map((p) => ({ id: p.id, name: p.name, tier: p.tier, sessionCount: p.sessionCount, archivedAt: archived[p.id] }));
   const agents = [];
-  for (const p of projects) {
+  for (const p of visible) {
     for (const s of p.sessions) if (s.status !== 'asleep') agents.push({ ...s, projectId: p.id, projectName: p.name });
   }
-  return { now, projects, agents, demo: true, sources: Object.entries(AGENT).map(([id, label]) => ({ id, label, sessions: 1 })) };
+  return { now, projects: visible, demolished, agents, demo: true, sources: Object.entries(AGENT).map(([id, label]) => ({ id, label, sessions: 1 })) };
 }
 
 function getSession(key) {
@@ -90,4 +94,10 @@ function rename(id, name) {
   return true;
 }
 
-module.exports = { scanCity, getSession, rename, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };
+function archive(id, flag) {
+  if (flag) archived[id] = Date.now();
+  else delete archived[id];
+  return true;
+}
+
+module.exports = { scanCity, getSession, rename, archive, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };
