@@ -1,12 +1,15 @@
 'use strict';
 // Mayor's tasks: runs the agent's own CLI once, headless, in the project folder.
 // Matrix writes no session records; the agent writes them itself.
-// The permission mode is the agent's own default and is not loosened here: actions that need permission go through the usual approval flow
-// (with the mayor approval hook enabled they reach the mayor's desk; without it the headless run simply denies them).
+// The permission mode is the agent's own default and is not loosened here. A headless run cannot show a permission prompt,
+// so each run is given the mayor approval hook for that run only (--settings): every action that needs permission waits on
+// the mayor's desk for a click, and is denied if nobody answers. Nothing is allowed without that click.
 
 const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const CLAUDE_BIN = process.env.MATRIX_CLAUDE_BIN || 'claude';
 const MAX_RUNNING = 3;
@@ -26,6 +29,18 @@ const NESTED_ENV = [
   'CLAUDE_CODE_SIMPLE',
   'CLAUDE_PID',
 ];
+
+// The approval hook, passed to each run. Left out when the user already installed it in their own settings,
+// so one request never lands on the desk twice.
+const HOOK = path.join(__dirname, '..', 'hooks', 'matrix-approve.js').replace(/\\/g, '/');
+function hookSettings() {
+  try {
+    if (fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf8').includes('matrix-approve')) return null;
+  } catch {}
+  return JSON.stringify({
+    hooks: { PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: `node "${HOOK}"`, timeout: 600 }] }] },
+  });
+}
 
 const jobs = new Map(); // id -> { info, child, timer }
 
@@ -78,6 +93,8 @@ function onEvent(job, e) {
 function runClaude(job, target, prompt) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
   if (target.sessionId) args.push('--resume', target.sessionId);
+  const settings = hookSettings();
+  if (settings) args.push('--settings', settings);
   const env = { ...process.env };
   for (const k of NESTED_ENV) delete env[k];
   let child;

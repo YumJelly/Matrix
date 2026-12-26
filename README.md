@@ -141,6 +141,10 @@ At night, residents who are not working go home to sleep and "Zz" appears by the
 
 ## Enable mayor approval
 
+**Tasks sent from Matrix need no setup.** Matrix passes the approval hook to each task for that run only, so when the agent needs permission the request appears on the mayor's desk and runs only after you click Approve; denied, or not decided within ten minutes, it does not run. The permission mode is not loosened and nothing is allowed automatically.
+
+The setup below is for **conversations you open yourself in a terminal or the desktop app**, if you want their permission requests on the desk too.
+
 For Claude Code, Matrix receives permission requests through the `PermissionRequest` hook. Add this to `~/.claude/settings.json` (or a project's `.claude/settings.json`), with the path to where you put this repository:
 
 ```json
@@ -168,7 +172,7 @@ From then on, when an agent needs permission:
 2. You press **Approve** or **Deny**, and the decision goes back to Claude Code.
 3. If Matrix is not running, or you do not decide within ten minutes, Claude Code shows its own permission dialog as usual. Nothing gets stuck.
 
-> The hook script was tested with simulated requests (approve, deny, server not running). It has not yet been verified against a real Claude Code permission request.
+> The hook was verified with the real `claude` command in non-interactive mode (the way tasks are sent), for both approve and deny. Interactive mode (a conversation in a terminal or the desktop app) has not been verified.
 
 Other platforms can use the same desk: `POST /api/hook/permission` with `{"session_id", "cwd", "tool_name", "tool_input"}`. The response is held until you decide and is `{"decision": "allow" | "deny" | "pass", "message"}`.
 
@@ -191,7 +195,7 @@ Things to know first:
 - A building whose folder is not on this computer cannot be given tasks or replies, and its panel says why. The usual cases are a conversation that worked on another machine over SSH, or a temporary folder that has since been deleted.
 - A subagent cannot be given tasks directly; send the task to the agent that started it. Codex CLI and Gemini CLI residents can be watched but not given tasks yet.
 
-> This feature was run in demo mode and against the real `claude` command, but the command was not signed in on the development machine. What is verified is starting it, picking up the session and reporting the sign-in failure. A signed-in agent completing a task end to end is not verified yet.
+> This feature was verified end to end with a signed-in `claude` command: sending a task, the permission request reaching the desk, and the agent finishing the work after approval.
 
 ## Privacy and security
 
@@ -260,5 +264,4 @@ public/                  The city (Canvas 2D, no image files, no build step)
 
 - "Has a question for you" is worked out from the Claude Code log: the agent used its ask-the-user tool, or its last words end in a question mark. A question that does not end in one is not recognised. Codex CLI and Gemini CLI residents are not checked for this yet.
 - Codex CLI and Gemini CLI readers are unverified against real installations (neither tool is installed on the development machine), and tasks cannot be sent to them yet.
-- Sending a task has not been verified end to end with a signed-in `claude` command.
-- The mayor-approval hook has not been verified against a real permission request.
+- The mayor-approval hook was verified only in the non-interactive mode used for tasks, not in interactive mode.

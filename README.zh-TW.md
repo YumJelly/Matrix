@@ -141,6 +141,10 @@ curl -X POST http://127.0.0.1:4317/api/ingest \
 
 ## 啟用市長審批
 
+**從 Matrix 交辦的任務不用設定。** 每次交辦，Matrix 都會只針對那一次執行帶上審批 hook，所以 agent 需要權限時，請求會出現在市長辦公桌，你按了批准才會執行；駁回或十分鐘內沒有決定就不執行。權限模式沒有被放寬，沒有任何動作會自動通過。
+
+下面的設定是給你**自己在終端機或桌面版 app 開的對話**用的，想讓它們的權限請求也送到辦公桌才需要。
+
 Claude Code 的權限請求是透過 `PermissionRequest` hook 送到 Matrix。在 `~/.claude/settings.json`（或專案的 `.claude/settings.json`）加入下面這段，把路徑換成你放這個 repo 的位置：
 
 ```json
@@ -168,7 +172,7 @@ Claude Code 的權限請求是透過 `PermissionRequest` hook 送到 Matrix。�
 2. 你按**批准**或**駁回**，決定會傳回給 Claude Code。
 3. Matrix 沒開、或十分鐘內沒有決定，Claude Code 會照常顯示它自己的權限對話框，不會卡住。
 
-> 這個 hook 腳本已用模擬的請求測過批准、駁回與伺服器未啟動三種情況，但還沒有在真實的 Claude Code 權限請求上驗證過。
+> 這個 hook 已用真實的 `claude` 指令在非互動模式（交辦任務用的方式）驗證過批准與駁回。互動模式（終端機或桌面版 app 裡的對話）還沒有驗證過。
 
 其他平台也能用同一張辦公桌：對 `POST /api/hook/permission` 送出 `{"session_id", "cwd", "tool_name", "tool_input"}`，回應會等到你做出決定才回傳，內容是 `{"decision": "allow" | "deny" | "pass", "message"}`。
 
@@ -191,7 +195,7 @@ Claude Code 的權限請求是透過 `PermissionRequest` hook 送到 Matrix。�
 - 資料夾不在這台電腦上的建築不能交辦也不能回覆，面板會直接說明原因。常見的是透過 SSH 在別台主機上工作的對話，或是已經被刪掉的暫存資料夾。
 - 子 agent 不能直接交辦，請交辦給派出它的主 agent。Codex CLI、Gemini CLI 目前只能看、不能交辦。
 
-> 這個功能在示範模式與真實的 `claude` 指令上都跑過，但開發時這台電腦的 `claude` 指令沒有登入，所以驗證到的是「啟動、讀到 session、把登入失敗顯示出來」。登入之後真的讓 agent 做完一件事，還沒有驗證過。
+> 這個功能已用登入的 `claude` 指令從頭到尾驗證過：交辦、權限請求送到辦公桌、批准後 agent 完成工作。
 
 ## 隱私與安全
 
@@ -260,5 +264,4 @@ public/                  城市畫面（Canvas 2D，無圖檔、無建置步驟�
 
 - 「有問題要問你」是從 Claude Code 的紀錄判斷的：agent 用了提問工具，或最後一句話以問號結尾。不是以問號結尾的問題不會被認出來。Codex CLI、Gemini CLI 目前沒有這個判斷。
 - Codex CLI 與 Gemini CLI 的讀取程式還沒有在真實安裝上驗證（開發用的電腦沒有裝這兩個工具），也還不能交辦任務給它們。
-- 交辦任務還沒有在已登入的 `claude` 指令上從頭到尾驗證過。
-- 市長審批的 hook 還沒有在真實的權限請求上驗證過。
+- 市長審批的 hook 只在交辦任務用的非互動模式驗證過，互動模式還沒有。
