@@ -1303,6 +1303,20 @@ function drawNpc(ctx, npc, state) {
   ctx.fill();
   ctx.fillRect(x - 4.3, y - 19 - bob, 8.6 + 2 * npc.facing, 1.4);
 
+  if (npc.errand === 'back') {
+    // The new task, on paper, held up while running home
+    const px = x + 5.5 * npc.facing;
+    const py = y - 13 - bob - Math.abs(step) * 0.8;
+    ctx.fillStyle = shade(npc.skin, night, 0.4);
+    ctx.fillRect(px - 1, py - 1, 2, 2.4);
+    ctx.fillStyle = shade('#fffdf4', night, 0.2);
+    ctx.fillRect(px - 3, py - 8.5, 6, 7.5);
+    ctx.fillStyle = shade('#8f98ab', night, 0.2);
+    for (let i = 0; i < 3; i++) ctx.fillRect(px - 2, py - 7 + i * 1.9, 4, 0.7);
+    ctx.fillStyle = shade('#e63946', night, 0.2);
+    ctx.fillRect(px + 0.6, py - 2.6, 1.6, 1.2);
+  }
+
   if (npc.mode === 'work' && !npc.walking) {
     // Laptop
     ctx.fillStyle = night > 0.35 ? '#bfe6ff' : '#e9f6ff';

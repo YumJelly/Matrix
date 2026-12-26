@@ -179,11 +179,52 @@ function updatePetitioners() {
     const agent = findAgent(a.sessionId);
     if (agent) add(agent.key, 'approval');
   }
-  for (const j of jobs) if (j.status === 'failed' && Date.now() - j.endedAt < 30 * 60 * 1000) add(j.sessionKey, 'error');
-  for (const a of agents) if (a.attention && !a.parent) add(a.key, a.attention);
+  // Only the newest task of a conversation counts: once a later one is running or done, the old failure is over
+  const newest = new Map();
+  for (const j of jobs) if (j.sessionKey && (!newest.has(j.sessionKey) || newest.get(j.sessionKey).startedAt < j.startedAt)) newest.set(j.sessionKey, j);
+  const busy = new Set();
+  for (const j of newest.values()) {
+    if (j.status === 'failed' && Date.now() - j.endedAt < 30 * 60 * 1000) add(j.sessionKey, 'error');
+    else if (j.status === 'running') busy.add(j.sessionKey);
+  }
+  for (const a of agents) if (a.attention && !a.parent && !busy.has(a.key)) add(a.key, a.attention);
   petitioners = new Set(reasons.keys());
   for (const [key, npc] of npcMap) npc.reason = reasons.get(key) || null;
   state.pending = approvals.length;
+  refreshSessionHead();
+}
+
+// The status line of the open conversation is redrawn as things change, so it never shows an old error
+function refreshSessionHead() {
+  const head = $('session-head');
+  if (!head || !openSession) return;
+  let project = null;
+  let s = null;
+  for (const p of state.projects) {
+    const hit = p.sessions.find((x) => x.key === openSession.key);
+    if (hit) [project, s] = [p, hit];
+  }
+  if (!s) return;
+  const npc = npcMap.get(s.key);
+  const status = npc ? npc.statusText() : t('status.' + s.status);
+  const act = s.activity && s.activity.kind === 'tool' ? t('session.lastTool', s.activity.name) + (s.activity.detail ? '：' + s.activity.detail : '') : null;
+  const reason = npc && npc.reason && npc.reason !== 'approval' ? npc.reason : null;
+  const key = [s.status, status, ago(s.lastActive), act, reason, project.name].join('|');
+  if (head.dataset.key === key) return;
+  head.dataset.key = key;
+  head.replaceChildren(
+    ...[
+      el(
+        'div',
+        { class: 'row' },
+        el('span', { class: 'chip ' + s.status, text: status }),
+        el('span', { class: 'chip', text: ago(s.lastActive) }),
+        el('button', { type: 'button', text: '← ' + project.name, onclick: () => showProject(project) })
+      ),
+      act ? el('div', { class: 'muted', text: act }) : null,
+      reason ? el('div', { class: 'notice ' + reason, text: t('attention.' + reason) }) : null,
+    ].filter(Boolean)
+  );
 }
 
 // ---- Chiefs ----
@@ -377,6 +418,16 @@ async function pollJobs() {
   } catch {
     return;
   }
+  for (const j of jobs) {
+    if (handedOut.has(j.id)) continue;
+    const npc = j.sessionKey ? npcMap.get(j.sessionKey) : null;
+    if (!jobsPrimed || j.status !== 'running') handedOut.add(j.id); // tasks from before this page opened are not replayed
+    else if (npc && state.layout) {
+      handedOut.add(j.id);
+      npc.assign(state.layout.palace);
+    }
+  }
+  jobsPrimed = true;
   updatePetitioners();
   renderJobs();
   // The task just sent from the open panel: say right there why it failed, so nobody has to look for it on the desk
@@ -391,6 +442,8 @@ async function pollJobs() {
 }
 
 let sentJob = null; // { id, note }
+const handedOut = new Set(); // tasks whose paper has been handed to a resident
+let jobsPrimed = false;
 const jobError = (j) => t(has('job.err.' + j.error) ? 'job.err.' + j.error : 'job.err.exit');
 
 function jobSession(j) {
@@ -782,23 +835,15 @@ async function showSession(projectId, s) {
   openSession = { key: s.key, lastActive: 0 };
   const npc = npcMap.get(s.key);
   const parentSession = s.parent && project ? project.sessions.find((x) => x.key === s.parent) : null;
-  const act = s.activity && s.activity.kind === 'tool' ? t('session.lastTool', s.activity.name) + (s.activity.detail ? '：' + s.activity.detail : '') : null;
   openInspector(
     el('h3', { text: titleOf(s) }),
     el('div', { class: 'muted', text: agentKind(s) }),
-    el(
-      'div',
-      { class: 'row' },
-      el('span', { class: 'chip ' + s.status, text: npc ? npc.statusText() : t('status.' + s.status) }),
-      el('span', { class: 'chip', text: ago(s.lastActive) }),
-      project ? el('button', { type: 'button', text: '← ' + project.name, onclick: () => showProject(project) }) : null
-    ),
-    act ? el('div', { class: 'muted', text: act }) : null,
-    npc && npc.reason && npc.reason !== 'approval' ? el('div', { class: 'notice ' + npc.reason, text: t('attention.' + npc.reason) }) : null,
+    el('div', { id: 'session-head' }),
     parentSession ? el('button', { class: 'session', type: 'button', onclick: () => showSession(projectId, parentSession) }, el('span', { class: 'title', text: t('sub.of', titleOf(parentSession)) })) : null,
     el('div', { id: 'chat' }, el('div', { class: 'muted', text: t('session.loading') })),
     composer(projectId, s)
   );
+  refreshSessionHead();
   await refreshChat(true);
 }
 

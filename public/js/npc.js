@@ -35,10 +35,42 @@ export class Npc {
     this.slack = SLACK[(this.seed >>> 12) % SLACK.length]; // what it does when it has nothing to do
     this.lounging = false;
     this.reason = null; // why it is waiting at City Hall: 'approval' | 'question' | 'error'
+    this.errand = null; // a task was just handed out: 'go' (running to City Hall for the paper) | 'back' (running home with it)
+    this.lot = lot;
   }
 
   home(lot) {
     return { x: lot.door.x + this.slot, y: lot.door.y };
+  }
+
+  // A new task for this resident: collect the paper at City Hall (if not already there) and run home with it
+  assign(palace) {
+    const atHall = Math.hypot(this.pos.x - palace.door.x, this.pos.y - palace.door.y) < 2.5;
+    this.mode = 'errand';
+    this.hidden = false;
+    this.errand = atHall ? 'back' : 'go';
+    this.goTo(atHall ? this.home(this.lot) : { x: palace.door.x + this.slot * 0.5, y: palace.door.y });
+  }
+
+  move(left) {
+    while (left > 0 && this.path.length) {
+      const t = this.path[0];
+      const dx = t.x - this.pos.x;
+      const dy = t.y - this.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= left) {
+        this.pos.x = t.x;
+        this.pos.y = t.y;
+        this.path.shift();
+        left -= d;
+      } else {
+        this.pos.x += (dx / d) * left;
+        this.pos.y += (dy / d) * left;
+        if (Math.abs(dx - dy) > 0.001) this.facing = dx - dy > 0 ? 1 : -1;
+        this.head = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+        left = 0;
+      }
+    }
   }
 
   desiredMode(env) {
@@ -49,6 +81,23 @@ export class Npc {
   }
 
   update(dt, now, lot, env) {
+    if (this.errand) {
+      this.hidden = false;
+      this.lounging = false;
+      this.riding = false;
+      this.move(3.6 * dt);
+      if (!this.path.length) {
+        if (this.errand === 'go') {
+          this.errand = 'back';
+          this.goTo(this.home(lot));
+        } else {
+          this.errand = null;
+          this.mode = null; // home with the paper: back to its normal day
+        }
+      }
+      this.walking = this.errand !== null;
+      return;
+    }
     const mode = this.desiredMode(env);
     if (mode !== this.mode) {
       this.mode = mode;
@@ -65,25 +114,7 @@ export class Npc {
 
     if (this.path.length) {
       const speed = mode === 'petition' ? 3.2 : mode === 'work' ? 1.8 : 1.1;
-      let left = speed * dt;
-      while (left > 0 && this.path.length) {
-        const t = this.path[0];
-        const dx = t.x - this.pos.x;
-        const dy = t.y - this.pos.y;
-        const d = Math.hypot(dx, dy);
-        if (d <= left) {
-          this.pos.x = t.x;
-          this.pos.y = t.y;
-          this.path.shift();
-          left -= d;
-        } else {
-          this.pos.x += (dx / d) * left;
-          this.pos.y += (dy / d) * left;
-          if (Math.abs(dx - dy) > 0.001) this.facing = dx - dy > 0 ? 1 : -1;
-          this.head = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
-          left = 0;
-        }
-      }
+      this.move(speed * dt);
       this.walking = this.path.length > 0;
       this.riding = mode === 'petition' && this.walking;
       if (!this.walking) this.pauseUntil = now + 2000 + rand01(this.seed + ++this.steps) * 5000;
@@ -105,6 +136,7 @@ export class Npc {
   }
 
   statusText() {
+    if (this.errand) return t(this.errand === 'go' ? 'npc.errand.go' : 'npc.errand.back');
     switch (this.mode) {
       case 'petition':
         return t(this.reason === 'question' ? 'npc.asking' : this.reason === 'error' ? 'npc.trouble' : 'npc.petition');
