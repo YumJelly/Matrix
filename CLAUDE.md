@@ -42,20 +42,21 @@ public/js/i18n.js     中英文字表
 - **地塊固定**：`lots.json` 記每棟建築的地塊編號，拆掉一棟其他的不會搬家，新建築補進空地。
 - **旋轉**是把世界座標以市政府中心 (1,1) 轉 90 度後再投影；地面範圍刻意做成對這個中心對稱。繪製程式都假設看得到的是南面與東面，所以不要改成任意角度。
 - **畫面排序**用格子座標的和（x+y），建築取最前面那一格。居民只走在道路上，所以這個簡單的排序是對的。
-- **區域網路模式**（`npm run lan`，即 `MATRIX_LAN=1`）預設關閉。開啟時另外綁定私有網段的位址，刻意不綁 `0.0.0.0`（使用者的電腦同時有公開 IP）。非 loopback 的請求要先用密碼登入，而且一律唯讀：所有 POST（審批、改名、拆除、ingest、hook）都回 403。不要放寬這一點，否則區網上的裝置就能替使用者批准 agent 的權限請求。「記住這台裝置」把 token 的雜湊存在 `~/.matrix/devices.json`，伺服器啟動時讀一次；記住的裝置同樣唯讀。
+- **區域網路模式**（`npm run lan`，即 `MATRIX_LAN=1`）預設關閉。開啟時另外綁定私有網段的位址，刻意不綁 `0.0.0.0`（使用者的電腦同時有公開 IP）。非 loopback 的請求要先用密碼登入，而且預設唯讀：所有 POST 都回 403。區網裝置可以用 `POST /api/remote/request` 申請操控，**只有 loopback 能用 `/api/remote/decide` 同意、拒絕或收回**（這是使用者要求的功能；不要讓遠端能替自己同意）。同意後只開放 `REMOTE_COMMANDS` 白名單（交辦、停止、改名、拆除、審批）；hook 與 ingest 端點永遠只給本機。同意只存在記憶體，重啟即失效。每個遠端指令會記進 `remoteEvents`，前端 `pollRemote()` 用它在機場（`render.js` 的 `drawAirport` / `drawPlanes`）降落一架飛機。「記住這台裝置」把 token 的雜湊存在 `~/.matrix/devices.json`，伺服器啟動時讀一次；記住的裝置同樣唯讀。
 - **交辦任務**（`server/dispatch.js`）只支援 Claude Code。新任務是 `claude -p`，接著講是 `claude -p --resume <id>`，prompt 走 stdin。刻意不傳任何權限相關的旗標：權限模式維持 Claude Code 的預設值，需要權限的動作靠審批 hook 送到市長辦公桌。不要加「略過權限」或自動允許的選項。正在工作的 session 不能交辦（避免兩個行程寫同一個紀錄檔）。只有本機（loopback）能交辦。
 - **子 agent** 的紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`（旁邊的 `.meta.json` 有 `agentType`、`description`）。只顯示 30 分鐘內有動靜的；session 的 `parent` 欄位是主 agent 的 key；不算進 session 數量；不能直接交辦。
 - **居民畫在人行道上**：`npc.pos` 仍然在道路中線（路線計算沒變），繪製時用 `render.js` 的 `walkPos()` 偏到路邊。在路口會繞過人行道轉角、走路口邊緣的斑馬線；閒逛的停留點不會落在路口（`npc.js` 會把目標移回建築前面）。**街上沒有背景車流**（使用者明確不要）：只有 `petition` 模式、正在前往市政府的居民會畫成車子（`npc.riding`、`drawRide()`）。
 - **貧富與破舊**都在前端算（`public/js/city.js` 的 `workScore()`、`wealthOf()`、`decayOf()`、`lookOf()`），伺服器的 `tier` 沒變。一塊地上是一群建築：`render.js` 的 `specOf()` 依 `lookOf()`（shack、cottage、village、town、midrise、tower、skyscraper，只看專案自己的分數）回傳 `parts`，每個 part 有相對於地塊的矩形 `r` 與種類，**由後往前排**，`drawBuilding()` 照順序畫，新增 part 時要維持這個順序否則會互相遮錯。使用者不要金色裝飾。`decayOf()` 依專案的 `lastActive` 回傳 0、1（超過 14 天）、2（超過 60 天），`specOf()` 把顏色調髒、`facade()` 畫破窗與木板、`drawDecay()` 畫污漬與雜草。
 - **需要市長注意的居民**：session 的 `attention` 欄位是 `'question'`（用了 AskUserQuestion，或最後一則 assistant 文字以問號結尾）、`'error'`（`isApiErrorMessage`）或 `null`，由 `providers/claude.js` 的 `attentionOf()` 判斷，之後只要有 user 紀錄就清掉。前端 `updatePetitioners()` 把待審批、交辦失敗、error、question 的居民都送到市政府，原因放在 `npc.reason`。子 agent 不算。
 - **面板**（市長辦公桌、檢視面板）可以拖動與調整大小：`main.js` 的 `makeDraggable()`，位置與大小存在 localStorage 的 `matrix.panel.<id>`。面板本身不捲動，捲的是裡面的 `.scroll` / `#inspector-body`，這樣右下角的調整把手才會固定。介面是中性的霧面玻璃（`--panel`、`backdrop-filter`），使用者不要藍色調。
+- **對話裡的 Markdown** 由 `public/js/markdown.js` 呈現：只用 DOM API 建節點、不用 innerHTML，連結只接受 http(s)。agent 的紀錄是不可信的輸入，改這裡時要維持這一點。
 - **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
 - **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。
 - 程式碼裡有些名稱還叫 `palace`、`villa`、`hut`，那是早期的命名（總統府、別墅、小屋），介面上已經是市政府、摩天樓、店屋。
 
 ## 目前狀態
 
-已完成：城市與天際線美術（柏油路、人行道、斑馬線、路燈、雲、玻璃反光）、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語、區域網路模式、交辦任務給 Claude Code、子 agent 居民、面板展開、有問題的居民到市政府、依工作量的貧富外觀、久未活動的破舊外觀。
+已完成：城市與天際線美術（柏油路、人行道、斑馬線、路燈、雲、玻璃反光）、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語、區域網路模式、交辦任務給 Claude Code、子 agent 居民、面板展開、有問題的居民到市政府、依工作量的貧富外觀、久未活動的破舊外觀、一塊地多棟房子、可拖動與調整大小的玻璃面板、區網裝置經本機同意後操控（機場與飛機）、對話的 Markdown 呈現。
 
 還沒驗證：
 

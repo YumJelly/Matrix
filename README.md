@@ -178,7 +178,8 @@ Things to know first:
 
 - The `claude` command must be installed on this computer and **signed in itself** (run `claude` in a terminal and use `/login`). Being signed in to the desktop app is not enough.
 - Matrix starts the agent with `claude -p`. **The permission mode is Claude Code's default; Matrix never loosens it.** Actions that need permission (editing files, running commands) go through the usual approval: with mayor approval enabled (below) the request arrives on the mayor's desk; without it the action is simply blocked, and the task card shows how many actions were blocked.
-- Tasks can only be sent from the computer that runs Matrix. Devices connected over the local network are view-only.
+- By default tasks can only be sent from the computer that runs Matrix. A device connected over the local network must first ask for control and be allowed on this computer (see "Let a device on your network take control" below).
+- The conversation view renders the Markdown in an agent's replies (headings, bold, lists, tables, code blocks, links).
 - A subagent cannot be given tasks directly; send the task to the agent that started it. Codex CLI and Gemini CLI residents can be watched but not given tasks yet.
 
 > This feature was run in demo mode and against the real `claude` command, but the command was not signed in on the development machine. What is verified is starting it, picking up the session and reporting the sign-in failure. A signed-in agent completing a task end to end is not verified yet.
@@ -200,12 +201,24 @@ npm run lan
 
 It prints the address for other devices (for example `http://192.168.1.20:4317`) and a password. The password is regenerated on every start; set the `MATRIX_PASSWORD` environment variable to keep one.
 
-- Other devices are view-only: approving, renaming and demolishing only work on the computer that runs Matrix.
+- Other devices are view-only by default. To let one act, see the next section.
 - Only private-network addresses are opened (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`). If the computer also has a public IP, that side stays closed.
 - The connection is not encrypted, so the password and the conversations travel in plain text. Use it only on a network you trust, never on public Wi-Fi.
 - With "Remember this device" ticked at login (the default), that browser on that device never needs the password again, even after a restart or a password change. Remembered devices are listed in `~/.matrix/devices.json`; delete that file and restart to revoke them all. Clearing the browser's cookies also makes the device forgotten.
 - Five wrong passwords in a row lock that device out for 5 minutes.
 - On Windows the firewall may ask the first time; allow "Private networks" or other devices cannot connect.
+
+### Let a device on your network take control
+
+A LAN device is view-only after it logs in. To let it act as well:
+
+1. On that device, press "Request control" at the top of the page.
+2. On the computer that runs Matrix, a card appears on the mayor's desk with the device's IP and browser. Press "Allow" or "Deny". **Only this computer can make that decision**; a LAN device cannot allow itself or anyone else.
+3. Once allowed, the device can hand out tasks, stop tasks, rename, demolish and rebuild, and **approve or deny agents' permission requests**.
+
+- While any device has control, an **airport** stands at the edge of the city. Every command that device sends lands on the runway as a plane, with a label saying what kind of command it is. The airport disappears when control is taken back.
+- You can press "Take control back" on the mayor's desk at any time. Grants are kept in memory only: restarting Matrix withdraws them all, and devices must ask again.
+- Think before you allow: a device with control can approve agents editing files and running commands on your behalf. The connection is not encrypted, so someone able to eavesdrop on the same network could reuse that device's login. Do this only on a network you trust, for a device you trust.
 
 ## Configuration
 

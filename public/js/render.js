@@ -532,6 +532,118 @@ function drawBuilding(ctx, lot, project, state) {
   return { b: inset(lot, 0.05), top: s.top };
 }
 
+// ---- Airport ----
+// It stands on the empty outer ring of the city while a LAN device has control. Every command that
+// device sends arrives as a plane landing on the runway.
+function airportRect(layout) {
+  return { x0: layout.max - 2, x1: layout.max, y0: -3, y1: 5 };
+}
+
+function drawRunway(ctx, air, night) {
+  const rw = { x0: air.x0 + 1.05, x1: air.x0 + 1.85, y0: air.y0 + 0.1, y1: air.y1 - 0.1 };
+  const c = shade('#33373f', night);
+  poly(ctx, [P(rw.x0, rw.y0), P(rw.x1, rw.y0), P(rw.x1, rw.y1), P(rw.x0, rw.y1)], c, c);
+  ctx.fillStyle = night > 0.35 ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.8)';
+  ctx.beginPath();
+  const xm = (rw.x0 + rw.x1) / 2;
+  for (let y = rw.y0 + 0.9; y < rw.y1 - 0.9; y += 0.6) trace(ctx, [P(xm - 0.03, y), P(xm + 0.03, y), P(xm + 0.03, y + 0.32), P(xm - 0.03, y + 0.32)]);
+  for (const y of [rw.y0 + 0.15, rw.y1 - 0.55]) {
+    for (let k = 0; k < 5; k++) {
+      const x = rw.x0 + 0.1 + k * 0.14;
+      trace(ctx, [P(x, y), P(x + 0.07, y), P(x + 0.07, y + 0.4), P(x, y + 0.4)]);
+    }
+  }
+  ctx.fill();
+  if (night > 0.35) {
+    // runway edge lights
+    ctx.fillStyle = '#ffe9a8';
+    for (let y = rw.y0; y <= rw.y1; y += 0.8) {
+      for (const x of [rw.x0, rw.x1]) {
+        const p = P(x, y);
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+function drawAirport(ctx, air, state) {
+  const { night } = state;
+  const term = { x0: air.x0 + 0.1, x1: air.x0 + 0.72, y0: 0.2, y1: 1.9 };
+  box(ctx, term, 0, 11, '#e3e6ea', night);
+  const o = { seed: 77, working: true, lit: 0.8, cool: 0.5, tick: 0, style: 'glass', floorH: 9, glass: '#5f9ac0' };
+  facade(ctx, term, 'R', 1.5, 10, { ...o, cols: 7 }, state);
+  facade(ctx, term, 'L', 1.5, 10, { ...o, cols: 3 }, state);
+  box(ctx, grow(term, 0.03), 11, 13, '#8f98a6', night);
+  // Control tower
+  const tw = { x0: air.x0 + 0.24, x1: air.x0 + 0.5, y0: 2.3, y1: 2.56 };
+  box(ctx, tw, 0, 30, '#d5dae0', night);
+  box(ctx, grow(tw, 0.07), 30, 36, night > 0.35 ? '#ffe7b0' : '#5f9ac0', night > 0.35 ? 0 : night);
+  box(ctx, grow(tw, 0.09), 36, 38, '#7f8996', night);
+  beacon(ctx, P((tw.x0 + tw.x1) / 2, (tw.y0 + tw.y1) / 2, 42), state);
+  return P(air.x0 + 0.4, 1.2, 50);
+}
+
+function drawPlane(ctx, x, y, z, state, alpha, label) {
+  const { night } = state;
+  const g = P(x, y);
+  ctx.globalAlpha = alpha * Math.max(0.08, 0.28 - z / 400);
+  ctx.fillStyle = '#080c1e';
+  ctx.beginPath();
+  ctx.ellipse(g[0], g[1], 16, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  const wing = shade('#cfd6de', night);
+  poly(ctx, [P(x - 0.44, y - 0.12, z + 2.4), P(x - 0.44, y - 0.02, z + 2.4), P(x - 0.06, y + 0.14, z + 2.4), P(x + 0.06, y + 0.14, z + 2.4), P(x + 0.44, y - 0.02, z + 2.4), P(x + 0.44, y - 0.12, z + 2.4), P(x + 0.06, y - 0.04, z + 2.4), P(x - 0.06, y - 0.04, z + 2.4)], wing);
+  poly(ctx, [P(x - 0.2, y - 0.34, z + 3), P(x - 0.2, y - 0.28, z + 3), P(x + 0.2, y - 0.28, z + 3), P(x + 0.2, y - 0.34, z + 3)], wing);
+  box(ctx, { x0: x - 0.06, x1: x + 0.06, y0: y - 0.34, y1: y + 0.3 }, z + 1, z + 4.2, '#f4f6f8', night);
+  box(ctx, { x0: x - 0.045, x1: x + 0.045, y0: y + 0.3, y1: y + 0.38 }, z + 1.4, z + 3.6, '#dfe4ea', night);
+  box(ctx, { x0: x - 0.015, x1: x + 0.015, y0: y - 0.34, y1: y - 0.2 }, z + 4.2, z + 8.5, '#d9483b', night);
+  if (night > 0.35) {
+    const n = P(x, y + 0.4, z + 2.5);
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath();
+    ctx.arc(n[0], n[1], 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (label) {
+    const [bx, by0] = P(x, y, z + 20);
+    ctx.font = '600 8px system-ui, "Microsoft JhengHei", sans-serif';
+    const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(bx - w / 2, by0 - 6, w, 12, 4);
+    ctx.fill();
+    poly(ctx, [[bx - 3, by0 + 5.5], [bx + 3, by0 + 5.5], [bx, by0 + 9]], '#ffffff');
+    ctx.fillStyle = '#22263a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx, by0 + 0.5);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// A plane's whole flight is a function of the time since it was sent: approach, landing roll, stop, fade
+function drawPlanes(ctx, air, state) {
+  const x = air.x0 + 1.45;
+  for (const p of state.planes) {
+    const t = (state.time - p.t0) / 1000;
+    if (t < 0 || t > 10.5) continue;
+    let y;
+    let z = 0;
+    if (t < 3.2) {
+      const k = t / 3.2;
+      y = air.y0 - 9 + (9.6 * k);
+      z = 80 * (1 - k) * (1 - k);
+    } else {
+      const k = Math.min(1, (t - 3.2) / 2.6);
+      y = air.y0 + 0.6 + (air.y1 - 1.6 - (air.y0 + 0.6)) * (1 - (1 - k) * (1 - k));
+    }
+    drawPlane(ctx, x, y, z, state, t > 9.5 ? Math.max(0, 10.5 - t) : 1, t > 3.2 ? p.label : null);
+  }
+}
+
 const PALACE_TOP = 118;
 
 function drawPalace(ctx, lot, state) {
@@ -906,6 +1018,7 @@ export function render(ctx, state) {
   poly(ctx, [P(m, M), P(M, M), P(M, M, -16), P(m, M, -16)], shade('#6f5d49', night));
   poly(ctx, [P(M, M), P(M, m), P(M, m, -16), P(M, M, -16)], shade('#55473a', night));
 
+  const air = state.airport ? airportRect(layout) : null;
   const drawables = [];
   const dashes = [];
   const walks = [];
@@ -922,7 +1035,8 @@ export function render(ctx, state) {
       const rx = m3(tx) === 2;
       const ry = m3(ty) === 2;
       const s = hash(wkey);
-      if (rx && ry) {
+      if (air && tx >= air.x0 && tx < air.x1 && ty >= air.y0 && ty < air.y1) color = (tx + ty) % 2 ? '#8b9099' : '#868b94'; // airport apron
+      else if (rx && ry) {
         color = '#40454e';
         // The four corners of an intersection are sidewalk
         walks.push(rect(tx, ty, tx + SW, ty + SW), rect(tx + 1 - SW, ty, tx + 1, ty + SW), rect(tx, ty + 1 - SW, tx + SW, ty + 1), rect(tx + 1 - SW, ty + 1 - SW, tx + 1, ty + 1));
@@ -988,6 +1102,8 @@ export function render(ctx, state) {
   ctx.strokeStyle = night > 0.35 ? 'rgba(236,200,90,0.3)' : 'rgba(236,200,90,0.85)';
   ctx.stroke();
 
+  if (air) drawRunway(ctx, air, night);
+
   // Building shadows, cast on the ground to the north-east. Drawn in two layers so the edge is not too hard.
   ctx.fillStyle = `rgba(8,12,30,${0.15 - night * 0.07})`;
   ctx.beginPath();
@@ -1039,6 +1155,7 @@ export function render(ctx, state) {
   for (let a = layout.min; a <= layout.max; a += PITCH) {
     for (let b = layout.min; b <= layout.max; b += PITCH) drawables.push({ key: a + b, order: 0, lamp: [a + 0.09, b + 0.91] });
   }
+  if (air) drawables.push({ key: air.x0 + 0.75 + 2.6, order: 1, airport: true });
   for (const n of state.npcs) {
     if (n.hidden) continue;
     const w = n.riding ? n.pos : walkPos(n.pos);
@@ -1053,6 +1170,7 @@ export function render(ctx, state) {
     if (d.tree) drawTree(ctx, d.tree[0], d.tree[1], d.tree[2], night);
     else if (d.lamp) drawLamp(ctx, d.lamp[0], d.lamp[1], night);
     else if (d.npc) hits.npcs.push(drawNpc(ctx, d.npc, state));
+    else if (d.airport) labels.push({ id: '__airport__', project: { name: t('airport.name'), workingCount: 0 }, at: drawAirport(ctx, air, state) });
     else {
       const lot = d.lot;
       const id = d.palace ? '__palace__' : d.project.id;
@@ -1066,6 +1184,8 @@ export function render(ctx, state) {
       labels.push({ id, palace: d.palace, project: d.project, at: P(lot.x0 + 1, lot.y0 + 1, top + 10) });
     }
   }
+
+  if (air) drawPlanes(ctx, air, state);
 
   // Labels are drawn on the top layer, and their text size does not change with zoom
   const fs = 11 / zoom;

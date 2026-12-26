@@ -180,14 +180,78 @@ function deviceToken(req) {
   return devices.some((d) => d.hash === hash) ? m[1] : null;
 }
 
-function hasSession(req) {
+// The valid session token of this request, or null
+function sessionToken(req) {
   const m = String(req.headers.cookie || '').match(/(?:^|;\s*)matrix_session=([\w-]+)/);
-  if (!m) return false;
+  if (!m) return null;
   const exp = sessions.get(m[1]);
-  if (!exp) return false;
+  if (!exp) return null;
   if (exp < Date.now()) {
     sessions.delete(m[1]);
-    return false;
+    return null;
+  }
+  return m[1];
+}
+
+// ---- Remote control ----
+// A LAN device is view-only until it asks for control and the person at this computer allows it.
+// Grants live in memory only: a restart of the server withdraws them all.
+const control = new Map(); // device id -> { id, ip, label, status: 'pending' | 'granted', askedAt, grantedAt, commands }
+const remoteEvents = []; // commands that arrived from LAN devices, newest last
+let remoteSeq = 0;
+const MAX_PENDING = 8;
+
+// What a device with control may do, and the name of each command. Everything else stays local-only:
+// the hook endpoint, ingest, and deciding who gets control.
+const REMOTE_COMMANDS = [
+  [/^\/api\/agent\/send$/, 'send'],
+  [/^\/api\/jobs\/[\w-]+\/stop$/, 'stop'],
+  [/^\/api\/project\/name$/, 'rename'],
+  [/^\/api\/project\/archive$/, 'demolish'],
+  [/^\/api\/approvals\/[\w-]+$/, 'approve'],
+];
+
+function deviceLabel(req) {
+  const ua = String(req.headers['user-agent'] || '');
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return [os, browser].filter(Boolean).join(' ') || 'device';
+}
+
+function remoteState(req) {
+  const local = isLoopback(req);
+  const mine = local ? null : control.get(req.matrixDevice);
+  const list = [...control.values()];
+  return {
+    you: { local, control: local ? 'local' : mine ? mine.status : 'none' },
+    active: list.filter((d) => d.status === 'granted').length,
+    // only this computer sees who the devices are
+    devices: local ? list.map((d) => ({ id: d.id, ip: d.ip, label: d.label, status: d.status, askedAt: d.askedAt, commands: d.commands })) : [],
+    events: remoteEvents.slice(-20).map((e) => (local ? e : { id: e.id, at: e.at, kind: e.kind })),
+  };
+}
+
+function requestControl(req) {
+  const id = req.matrixDevice;
+  const has = control.get(id);
+  if (has) return has.status;
+  if ([...control.values()].filter((d) => d.status === 'pending').length >= MAX_PENDING) return null;
+  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  control.set(id, { id, ip, label: deviceLabel(req), status: 'pending', askedAt: Date.now(), grantedAt: 0, commands: 0 });
+  console.log(`  區網裝置 ${ip} 申請操控，請在這台電腦的畫面上決定。`);
+  return 'pending';
+}
+
+function decideControl(id, decision) {
+  const d = control.get(id);
+  if (!d) return false;
+  if (decision === 'allow') {
+    d.status = 'granted';
+    d.grantedAt = Date.now();
+    console.log(`  已允許區網裝置 ${d.ip} 操控。`);
+  } else {
+    control.delete(id);
+    console.log(`  已${decision === 'revoke' ? '收回' : '拒絕'}區網裝置 ${d.ip} 的操控。`);
   }
   return true;
 }
@@ -243,18 +307,28 @@ async function gateRemote(req, res, p) {
   const device = deviceToken(req);
   // Remembered devices get their cookie renewed every time the page is opened
   if (device && req.method === 'GET' && p === '/') res.setHeader('Set-Cookie', deviceCookie(device));
-  if (!device && !hasSession(req)) {
+  const session = sessionToken(req);
+  if (!device && !session) {
     if (req.method === 'GET' && !p.startsWith('/api/')) {
       res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
       res.end(LOGIN_PAGE);
     } else sendJson(res, 401, { error: 'login required' });
     return true;
   }
-  // Remote devices are read-only: approving, renaming, demolishing and ingesting can only be done on this computer
-  if (req.method !== 'GET') {
+  // One id per device: the remembered-device token if it has one, else its login session
+  req.matrixDevice = hashToken(device ? 'd:' + device : 's:' + session).slice(0, 20);
+  if (req.method === 'GET') return false;
+  if (req.method === 'POST' && p === '/api/remote/request') return false;
+  // Remote devices are read-only until this computer has allowed them to control it, and then only for the listed commands
+  const d = control.get(req.matrixDevice);
+  const command = REMOTE_COMMANDS.find(([re]) => re.test(p));
+  if (req.method !== 'POST' || !d || d.status !== 'granted' || !command) {
     sendJson(res, 403, { error: 'read only' });
     return true;
   }
+  d.commands++;
+  remoteEvents.push({ id: ++remoteSeq, at: Date.now(), kind: command[1], ip: d.ip, label: d.label });
+  if (remoteEvents.length > 50) remoteEvents.shift();
   return false;
 }
 
@@ -308,6 +382,24 @@ async function handle(req, res) {
       if (!res.writableEnded) approvals.delete(id);
     });
     return;
+  }
+
+  // Remote control: who is asking, who has it, and the commands that came in
+  if (req.method === 'GET' && p === '/api/remote') {
+    return sendJson(res, 200, remoteState(req));
+  }
+  if (req.method === 'POST' && p === '/api/remote/request') {
+    if (isLoopback(req)) return sendJson(res, 400, { error: 'local' });
+    const status = requestControl(req);
+    return status ? sendJson(res, 200, { ok: true, status }) : sendJson(res, 429, { error: 'too many' });
+  }
+  // Only the person at this computer decides who may control it
+  if (req.method === 'POST' && p === '/api/remote/decide') {
+    if (!isLoopback(req)) return sendJson(res, 403, { error: 'forbidden' });
+    const body = await readJson(req);
+    if (!['allow', 'deny', 'revoke'].includes(body.decision)) return sendJson(res, 400, { error: 'bad decision' });
+    const ok = decideControl(String(body.id || ''), body.decision);
+    return sendJson(res, ok ? 200 : 404, { ok });
   }
 
   // Tasks handed out by the mayor
@@ -382,7 +474,7 @@ http.createServer(onRequest).listen(PORT, '127.0.0.1', () => {
   for (const line of source.describe()) console.log('  ' + line);
   if (!LAN) return;
   if (!LAN_ADDRESSES.length) return console.log('  區域網路模式：找不到私有網段的位址，沒有對外開放。');
-  console.log('  區域網路模式已開啟（其他裝置唯讀；連線沒有加密，只在信任的網路使用）：');
+  console.log('  區域網路模式已開啟（其他裝置預設唯讀，要操控必須先在這台電腦上同意；連線沒有加密，只在信任的網路使用）：');
   for (const a of LAN_ADDRESSES) {
     http
       .createServer(onRequest)

@@ -2,6 +2,7 @@ import { buildLayout, iso, rotate, wealthOf, decayOf, lookOf } from './city.js';
 import { Npc } from './npc.js';
 import { render, pointInPoly } from './render.js';
 import { t, has, lang, toggleLang } from './i18n.js';
+import { markdown } from './markdown.js';
 
 const canvas = document.getElementById('city');
 const ctx = canvas.getContext('2d');
@@ -23,6 +24,8 @@ const state = {
   selectedBuilding: null,
   selectedNpc: null,
   pending: 0,
+  airport: false, // shown while a LAN device has control
+  planes: [], // one per command that arrived from a LAN device
 };
 const npcMap = new Map();
 let agents = [];
@@ -165,6 +168,71 @@ function updatePetitioners() {
   for (const [key, npc] of npcMap) npc.reason = reasons.get(key) || null;
   state.pending = approvals.length;
 }
+
+// ---- Remote control ----
+// A LAN device asks for control; the person at the host allows it on the mayor's desk. While any device
+// has control the city has an airport, and every command it sends arrives there by plane.
+let remote = { you: { local: true, control: 'local' }, active: 0, devices: [], events: [] };
+let lastEvent = -1;
+let remoteKey = null;
+async function pollRemote() {
+  try {
+    remote = await getJson('/api/remote');
+  } catch {
+    return;
+  }
+  state.airport = remote.active > 0;
+  const newest = remote.events.reduce((m, e) => Math.max(m, e.id), 0);
+  if (lastEvent < 0) lastEvent = newest; // commands from before this page was opened do not replay
+  state.planes = state.planes.filter((p) => state.time - p.t0 < 11000);
+  for (const e of remote.events) {
+    if (e.id <= lastEvent) continue;
+    const after = state.planes.reduce((m, p) => Math.max(m, p.t0 + 2600), state.time);
+    state.planes.push({ id: e.id, label: t('remote.kind.' + e.kind), t0: after });
+  }
+  lastEvent = Math.max(lastEvent, newest);
+  renderRemote();
+}
+
+function renderRemote() {
+  const key = remote.you.control + '|' + remote.devices.map((d) => d.id + d.status + d.commands).join(',');
+  if (key === remoteKey) return;
+  remoteKey = key;
+  const button = $('remote-btn');
+  button.hidden = remote.you.local;
+  button.className = remote.you.control;
+  button.textContent = t(remote.you.control === 'granted' ? 'remote.granted' : remote.you.control === 'pending' ? 'remote.pending' : 'remote.ask');
+  const wrap = $('remote-wrap');
+  wrap.hidden = !remote.devices.length;
+  const decide = (id, decision) =>
+    postJson('/api/remote/decide', { id, decision })
+      .catch(() => {})
+      .then(pollRemote);
+  $('remote-devices').replaceChildren(
+    ...remote.devices.map((d) =>
+      el(
+        'div',
+        { class: 'card' },
+        el('div', {}, el('b', { text: d.ip }), el('span', { class: 'muted', text: ' · ' + d.label })),
+        el('div', { class: 'muted', text: d.status === 'pending' ? t('remote.wants') : t('remote.controls', d.commands) }),
+        d.status === 'pending'
+          ? el(
+              'div',
+              { class: 'actions' },
+              el('button', { class: 'allow', type: 'button', text: t('remote.allow'), onclick: () => decide(d.id, 'allow') }),
+              el('button', { class: 'deny', type: 'button', text: t('remote.deny'), onclick: () => decide(d.id, 'deny') })
+            )
+          : el('button', { class: 'deny', type: 'button', text: t('remote.revoke'), onclick: () => decide(d.id, 'revoke') })
+      )
+    )
+  );
+}
+$('remote-btn').addEventListener('click', () => {
+  if (remote.you.control !== 'none') return;
+  getJson('/api/remote/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .catch(() => {})
+    .then(pollRemote);
+});
 
 // ---- Mayor's desk ----
 let deskKey = null;
@@ -588,7 +656,7 @@ async function refreshChat(first) {
         'div',
         { class: 'msg ' + m.role },
         el('div', { class: 'who', text: (m.role === 'user' ? t('session.you') : t('session.agent')) + (m.time ? ' · ' + new Date(m.time).toLocaleTimeString() : '') }),
-        m.text ? el('div', { class: 'bubble', text: m.text }) : null,
+        m.text ? el('div', { class: 'bubble md' }, markdown(m.text)) : null,
         ...m.tools.map((x) => el('div', { class: 'tool', text: `▸ ${x.name}${x.summary ? '  ' + x.summary : ''}` }))
       )
     )
@@ -872,5 +940,7 @@ setInterval(pollCity, 3000);
 setInterval(pollApprovals, 1500);
 pollJobs();
 setInterval(pollJobs, 2000);
+pollRemote();
+setInterval(pollRemote, 2000);
 setInterval(() => refreshChat(false), 3000);
 requestAnimationFrame(frame);

@@ -103,7 +103,7 @@ function getSession(key) {
       { role: 'user', time: t, text: 'The login button overflows on mobile. Can you fix it?', tools: [] },
       { role: 'assistant', time: t, text: 'Let me look at the login page styles first.', tools: [{ name: 'Read', summary: 'src/pages/login.css' }] },
       { role: 'assistant', time: t, text: '', tools: [{ name: 'Edit', summary: 'src/pages/login.css' }] },
-      { role: 'assistant', time: t, text: 'The button had a fixed 320px width. It now follows its container, and the tests pass.', tools: [{ name: 'Bash', summary: 'npm test' }] },
+      { role: 'assistant', time: t, text: 'Fixed. **The button had a fixed width**, so it overflowed on narrow screens.\n\n- `login.css`: `width: 320px` is now `max-width: 320px; width: 100%`\n- Checked at 320, 375 and 768 px\n\n```css\n.login button {\n  width: 100%;\n  max-width: 320px;\n}\n```\n\nAll 42 tests pass.', tools: [{ name: 'Bash', summary: 'npm test' }] },
     ],
   };
 }
