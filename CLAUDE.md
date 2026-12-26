@@ -46,8 +46,9 @@ public/js/i18n.js     中英文字表
 - **交辦任務**（`server/dispatch.js`）只支援 Claude Code。新任務是 `claude -p`，接著講是 `claude -p --resume <id>`，prompt 走 stdin。刻意不傳任何權限相關的旗標：權限模式維持 Claude Code 的預設值，需要權限的動作靠審批 hook 送到市長辦公桌。不要加「略過權限」或自動允許的選項。正在工作的 session 不能交辦（避免兩個行程寫同一個紀錄檔）。只有本機（loopback）能交辦。
 - **子 agent** 的紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`（旁邊的 `.meta.json` 有 `agentType`、`description`）。只顯示 30 分鐘內有動靜的；session 的 `parent` 欄位是主 agent 的 key；不算進 session 數量；不能直接交辦。
 - **居民畫在人行道上**：`npc.pos` 仍然在道路中線（路線計算沒變），繪製時用 `render.js` 的 `walkPos()` 偏到路邊。在路口會繞過人行道轉角、走路口邊緣的斑馬線；閒逛的停留點不會落在路口（`npc.js` 會把目標移回建築前面）。**街上沒有背景車流**（使用者明確不要）：只有 `petition` 模式、正在前往市政府的居民會畫成車子（`npc.riding`、`drawRide()`）。
-- **貧富與破舊**都在前端算（`public/js/city.js` 的 `workScore()`、`wealthOf()`、`decayOf()`、`lookOf()`），伺服器的 `tier` 沒變。分數小於 0.6 的 `hut` 畫成小木屋；`decayOf()` 依專案的 `lastActive` 回傳 0、1（超過 14 天）、2（超過 60 天），`specOf()` 把顏色調髒、`facade()` 畫破窗與木板、`drawDecay()` 畫污漬與雜草。
+- **貧富與破舊**都在前端算（`public/js/city.js` 的 `workScore()`、`wealthOf()`、`decayOf()`、`lookOf()`），伺服器的 `tier` 沒變。一塊地上是一群建築：`render.js` 的 `specOf()` 依 `lookOf()`（shack、cottage、village、town、midrise、tower、skyscraper，只看專案自己的分數）回傳 `parts`，每個 part 有相對於地塊的矩形 `r` 與種類，**由後往前排**，`drawBuilding()` 照順序畫，新增 part 時要維持這個順序否則會互相遮錯。使用者不要金色裝飾。`decayOf()` 依專案的 `lastActive` 回傳 0、1（超過 14 天）、2（超過 60 天），`specOf()` 把顏色調髒、`facade()` 畫破窗與木板、`drawDecay()` 畫污漬與雜草。
 - **需要市長注意的居民**：session 的 `attention` 欄位是 `'question'`（用了 AskUserQuestion，或最後一則 assistant 文字以問號結尾）、`'error'`（`isApiErrorMessage`）或 `null`，由 `providers/claude.js` 的 `attentionOf()` 判斷，之後只要有 user 紀錄就清掉。前端 `updatePetitioners()` 把待審批、交辦失敗、error、question 的居民都送到市政府，原因放在 `npc.reason`。子 agent 不算。
+- **面板**（市長辦公桌、檢視面板）可以拖動與調整大小：`main.js` 的 `makeDraggable()`，位置與大小存在 localStorage 的 `matrix.panel.<id>`。面板本身不捲動，捲的是裡面的 `.scroll` / `#inspector-body`，這樣右下角的調整把手才會固定。介面是中性的霧面玻璃（`--panel`、`backdrop-filter`），使用者不要藍色調。
 - **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
 - **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。
 - 程式碼裡有些名稱還叫 `palace`、`villa`、`hut`，那是早期的命名（總統府、別墅、小屋），介面上已經是市政府、摩天樓、店屋。

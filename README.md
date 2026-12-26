@@ -52,6 +52,8 @@ npm run demo
 | Click a building | Project details and the agents living there |
 | Click a resident | Agent platform, model, state and conversation, with a box below to tell it what to do next |
 | ⤢ at the top right of the panel | Expand the panel to nearly full screen; click again to shrink it |
+| Drag the bar at the top of a panel | Move the mayor's desk or the panel anywhere on screen. Double-click the bar to put it back at its original place and size |
+| Drag the bottom-right corner of a panel | Resize the panel. Position and size are remembered |
 | Click City Hall | City overview, connected platforms, residents at work |
 | "Time" button | Auto (follows your clock) / day / night |
 | "中文" / "English" button | Switch the interface language |
@@ -102,15 +104,19 @@ To add a reader for another tool's log files, add a file in `server/providers/` 
 
 **More work, more money, a better building.** The building comes from a score: total log size in MB plus half the number of sessions. Click a building to see the "wealth" its project has built up.
 
-| Score | Building |
+| Score | What stands on the lot |
 |---|---|
-| under 0.6 | Shack (one room, pitched roof) |
-| 0.6 to 2 | Shophouse (two or three floors with an awning) |
-| 2 to 20 | Apartment block (5 to 11 floors; the better-off ones have a roof garden) |
-| 20 to 120 | Office tower (glass curtain wall; taller with a higher score; a gold band around the podium) |
-| 120 and up | Skyscraper (three setbacks, a gold crown and spire; glows at night) |
+| under 0.6 | A shack, with grass and trees around it |
+| 0.6 to 2 | A cottage with a pitched roof |
+| 2 to 8 | Three or four houses |
+| 8 to 20 | A shopping street: shops and homes of two or three floors |
+| 20 to 60 | An apartment block (5 to 10 floors) with shops in front |
+| 60 to 150 | An office tower, with flats and shops beside it |
+| 150 and up | A skyscraper (three setbacks and a pointed roof; the crown glows at night), with flats and shops beside it |
 
-**A project left alone for too long gets shabby.** After 14 days with no activity the building looks worn: dirty walls, some broken windows, weeds at the foot of the wall, hardly any lights at night. After 60 days it is derelict: windows boarded up, no lights at all, and the gold trim is gone. As soon as the project sees new work, the building is restored.
+A lot holds more than one building: the bigger the project, the taller the main building and the more buildings around it.
+
+**A project left alone for too long gets shabby.** After 14 days with no activity the building looks worn: dirty walls, some broken windows, weeds at the foot of the wall, hardly any lights at night. After 60 days it is derelict: windows boarded up and no lights at all. As soon as the project sees new work, the building is restored.
 
 A project always gets the same building: colour, setbacks and roof are derived from its identity. A building with an agent at work has more lit windows, and they flicker.
 

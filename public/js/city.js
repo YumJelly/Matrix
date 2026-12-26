@@ -126,9 +126,10 @@ export function decayOf(p, now = Date.now()) {
   return days > 60 ? 2 : days > 14 ? 1 : 0;
 }
 
-// The poorest projects are wooden shacks
+// What a project's lot looks like, from how much work it has seen
 export function lookOf(p) {
-  return p.tier === 'hut' && workScore(p) < 0.6 ? 'shack' : p.tier;
+  const s = workScore(p);
+  return s < 0.6 ? 'shack' : s < 2 ? 'cottage' : s < 8 ? 'village' : s < 20 ? 'town' : s < 60 ? 'midrise' : s < 150 ? 'tower' : 'skyscraper';
 }
 
 export function isRoadTile(tx, ty) {

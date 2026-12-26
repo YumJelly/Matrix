@@ -75,7 +75,7 @@ function scanCity() {
       named: renamed[id] ? 'custom' : 'folder',
       cwd: `/home/demo/${name}`,
       sessionCount: count,
-      bytes: name === 'dotfiles' ? 5e4 : count * 3e6, // one project with almost no work: a shack
+      bytes: name === 'dotfiles' ? 5e4 : name === 'scraper' ? 3e5 : count * 3e6, // one project with almost no work: a shack
       firstSeen: start - (NAMES.length - i) * 864e5,
       lastActive: sessions[0].lastActive,
       tier,

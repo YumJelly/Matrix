@@ -1,21 +1,23 @@
 :root {
-  --panel: rgba(18, 22, 40, 0.9);
-  --line: rgba(255, 255, 255, 0.12);
-  --text: #eef0f7;
-  --muted: #9aa3bd;
+  --panel: rgba(46, 46, 50, 0.6); /* neutral smoked glass: no blue */
+  --line: rgba(255, 255, 255, 0.2);
+  --text: #f5f5f7;
+  --muted: #c2c2c8;
+  --glass: blur(18px) saturate(105%);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 34px rgba(0, 0, 0, 0.28);
   --accent: #ffb703;
   --ok: #2fbf71;
   --no: #e63946;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.28) transparent; }
 [hidden] { display: none !important; }
 
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0b1030;
+  background: #15161a;
   color: var(--text);
   font: 14px/1.5 system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif;
 }
@@ -45,6 +47,9 @@ html, body {
   border: 1px solid var(--line);
   border-radius: 12px;
   white-space: nowrap;
+  -webkit-backdrop-filter: var(--glass);
+  backdrop-filter: var(--glass);
+  box-shadow: var(--glass-edge);
 }
 #topbar h1 {
   margin: 0;
@@ -74,12 +79,63 @@ aside {
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 14px;
-  overflow-y: auto;
+  overflow: hidden; /* the content scrolls inside, so the resize corner stays put */
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  min-height: 90px;
+  -webkit-backdrop-filter: var(--glass);
+  backdrop-filter: var(--glass);
+  box-shadow: var(--glass-edge);
 }
+aside[hidden] { display: none; }
+aside > * { flex: none; }
+.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.scroll, #inspector-body { margin-right: -10px; padding-right: 6px; }
+/* The corner at the bottom right of a panel: drag it to resize the panel */
+.sizer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 52%, rgba(255, 255, 255, 0.4) 52%, rgba(255, 255, 255, 0.4) 60%, transparent 60%, transparent 72%, rgba(255, 255, 255, 0.4) 72%, rgba(255, 255, 255, 0.4) 80%, transparent 80%);
+  border-bottom-right-radius: 12px;
+}
+#inspector.wide .sizer { display: none; }
+/* The strip at the top of a panel: drag it to move the panel anywhere on screen */
+.grip {
+  flex: none;
+  z-index: 1;
+  height: 18px;
+  margin: -14px -14px 0;
+  cursor: grab;
+  touch-action: none;
+}
+.grip::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 44px;
+  height: 4px;
+  margin-left: -22px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.grip:hover::before, .dragging .grip::before { background: rgba(255, 255, 255, 0.5); }
+.dragging { user-select: none; }
+.dragging .grip { cursor: grabbing; }
+#inspector.wide { top: 64px !important; left: 12px !important; right: 12px !important; bottom: 12px !important; width: auto !important; height: auto !important; max-height: none !important; }
+#inspector.wide .grip { display: none; }
+#expand-inspector, #close-inspector { z-index: 2; }
 #desk { left: 12px; width: 300px; bottom: auto; max-height: calc(100% - 76px); }
 #inspector { right: 12px; width: 400px; display: flex; flex-direction: column; }
 #inspector[hidden] { display: none; }
-#inspector-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+#inspector-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow-y: auto; }
 
 h2 { margin: 0 0 10px; font-size: 15px; }
 h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; padding-right: 28px; }
@@ -173,7 +229,7 @@ h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; padding-right: 2
   justify-content: center;
 }
 /* Expanded: the panel covers almost the whole screen, with the content centred at a readable width */
-#inspector.wide { left: 12px; width: auto; z-index: 5; background: rgba(18, 22, 40, 0.97); }
+#inspector.wide { left: 12px; width: auto; z-index: 5; background: rgba(34, 34, 38, 0.82); }
 #inspector.wide #inspector-body { width: 100%; max-width: 980px; margin: 0 auto; }
 h3 { padding-right: 62px; }
 .title-row { margin-right: 68px; }
@@ -211,7 +267,9 @@ h3 { padding-right: 62px; }
   transform: translateX(-50%);
   padding: 4px 12px;
   border-radius: 10px;
-  background: rgba(18, 22, 40, 0.7);
+  background: rgba(44, 44, 48, 0.46);
+  -webkit-backdrop-filter: var(--glass);
+  backdrop-filter: var(--glass);
   color: var(--muted);
   font-size: 12px;
   pointer-events: none;

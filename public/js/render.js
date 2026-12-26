@@ -201,7 +201,9 @@ function facade(ctx, b, face, z0, z1, o, state) {
   }
 }
 
+// d is measured on a full two-tile lot and scales down with a smaller footprint
 function inset(lot, d) {
+  d *= (lot.x1 - lot.x0) / 2;
   return { x0: lot.x0 + d, y0: lot.y0 + d, x1: lot.x1 - d, y1: lot.y1 - d };
 }
 
@@ -209,13 +211,13 @@ function grow(b, d) {
   return { x0: b.x0 - d, y0: b.y0 - d, x1: b.x1 + d, y1: b.y1 + d };
 }
 
-const GLASS = ['#5f87b8', '#4f9aa5', '#6d7f99', '#5f9a86', '#7a8fb5', '#4a6f96', '#8a7fae'];
-const FRAME = ['#dfe3e8', '#c9ced6', '#3d4658', '#e6dfd0', '#aeb6c2'];
-const STONE = ['#d9d4c7', '#cfd3d8', '#e0d6c4', '#c9cdd2', '#d6c7b8'];
-const PASTEL = ['#e9c9a8', '#d8b4a0', '#c7d3c0', '#e3d2a7', '#b8c9d9', '#d9b8c4'];
+const GLASS = ['#4f8fc0', '#3f9aa0', '#5f86b8', '#4fa08a', '#6f8fc8', '#3f78a8'];
+const FRAME = ['#e6dcc6', '#d9c9a8', '#cfd6dd', '#b9c4cf', '#e0d0b8'];
+const BRICK = ['#c0664a', '#b9553f', '#d9c7a3', '#c9a57a', '#8fa7b8', '#d98f5c', '#e3d6bd'];
+const WALLS = ['#f1e3c6', '#e9d2b0', '#f4ead8', '#d9e2d0', '#f2d7a8', '#e6c3b0', '#cfe0ea', '#c96f52', '#f0c9a0'];
+const SHOPS = ['#e8b86a', '#d9785c', '#7fb7a6', '#e9d08a', '#8fb5d9', '#d98fa6', '#f0e0c0'];
+const ROOFS = ['#c8553d', '#b5452f', '#3f6f9f', '#4a8f8a', '#d98b3a', '#7a4f3a', '#586a7a', '#a23f52'];
 const AWNING = ['#c0392b', '#2a7f62', '#d68910', '#2e6f95', '#8e44ad'];
-
-const GOLD = '#d8b04a';
 
 function grime(hex, k) {
   const a = rgbOf(hex);
@@ -223,7 +225,12 @@ function grime(hex, k) {
   return hexOf(a.map((v, i) => v + (b[i] - v) * k));
 }
 
-// The look of a building is decided entirely by the project data, so the same project always shows the same tower
+// A rectangle given relative to the lot's corner, in absolute coordinates
+const sub = (lot, r) => ({ x0: lot.x0 + r[0], y0: lot.y0 + r[1], x1: lot.x0 + r[2], y1: lot.y0 + r[3] });
+
+// What stands on a lot is decided entirely by the project data, so the same project always looks the same.
+// A lot holds a small group of buildings, listed back to front. How much work the project has seen decides
+// what they are: a shack, a cottage, a few houses, a street of shops, an apartment block, a tower.
 const specCache = new Map();
 function specOf(p) {
   const score = workScore(p);
@@ -233,49 +240,65 @@ function specOf(p) {
   let s = specCache.get(key);
   if (s) return s;
   const seed = hash(p.id);
-  const pickFrom = (arr, shift) => arr[(seed >>> shift) % arr.length];
+  const pick = (arr, n) => arr[Math.floor(rand01(seed + n * 101) * arr.length) % arr.length];
+  const house = (r, n, floors) => ({ kind: 'house', r, h: floors * 9 + 2, wall: pick(WALLS, n), roof: pick(ROOFS, n + 1), seed: seed + n * 17 });
+  const shop = (r, n, floors) => ({ kind: 'shop', r, h: floors * 11, wall: pick(SHOPS, n), awning: pick(AWNING, n + 1), seed: seed + n * 17 });
+  const flats = (r, n, floors) => ({ kind: 'apartment', r, h: floors * 10, wall: pick(BRICK, n), garden: rand01(seed + n) < 0.5, seed: seed + n * 17 });
+  const trees = (n, ...at) => ({ kind: 'trees', at, n });
+  const tower = (r, h, landmark) => ({
+    kind: 'tower',
+    r,
+    h,
+    landmark,
+    glass: pick(GLASS, 2),
+    frame: pick(FRAME, 3),
+    roof: pick(ROOFS, 4),
+    tiers: landmark ? [[0.14, 0.5], [0.28, 0.8], [0.42, 1]] : (seed >>> 9) % 3 ? [[0.22, 0.68], [0.38, 1]] : [[0.24, 1]],
+    crown: landmark ? 'spire' : ['antenna', 'step', 'mech'][(seed >>> 12) % 3],
+    seed,
+  });
+  let parts;
+  let lawn = true;
   if (look === 'shack') {
-    s = { kind: 'shack', height: 10, top: 24, wall: ['#a9865c', '#9a7a58', '#b08f66'][seed % 3], roof: ['#7f4f3c', '#5f6a72', '#6d5a48'][(seed >>> 3) % 3] };
-  } else if (p.tier === 'hut') {
-    const floors = 2 + (seed % 2);
-    s = { kind: 'shop', height: floors * 12, top: floors * 12 + 10, wall: pickFrom(PASTEL, 2), awning: pickFrom(AWNING, 5) };
-  } else if (p.tier === 'house') {
-    const t = Math.min(1, (score - 2) / 18);
-    const floors = 5 + Math.round(t * 6);
-    s = { kind: 'apartment', height: floors * 10, top: floors * 10 + 16, wall: pickFrom(STONE, 2), garden: t > 0.25 };
-  } else if (p.tier === 'office') {
-    const t = Math.min(1, (score - 20) / 100);
-    const h = 104 + t * 62 + (seed % 3) * 6;
-    s = {
-      kind: 'tower',
-      height: h,
-      top: h + 34,
-      glass: pickFrom(GLASS, 2),
-      frame: pickFrom(FRAME, 6),
-      tiers: (seed >>> 9) % 3 ? [[0.22, 0.68], [0.38, 1]] : [[0.24, 1]],
-      crown: ['antenna', 'step', 'mech'][(seed >>> 12) % 3],
-    };
+    parts = [
+      trees(1, [0.4, 0.45], [1.55, 0.5]),
+      { kind: 'shack', r: [0.62, 0.7, 1.32, 1.35], h: 10, wall: pick(['#a9865c', '#9a7a58', '#b08f66'], 1), roof: pick(['#7f4f3c', '#5f6a72', '#6d5a48'], 2), seed },
+      trees(2, [1.62, 1.5], [0.35, 1.6]),
+    ];
+  } else if (look === 'cottage') {
+    parts = [trees(1, [1.6, 0.4], [0.3, 0.3]), house([0.35, 0.45, 1.3, 1.15], 1, 1), trees(2, [1.6, 1.45], [0.4, 1.65])];
+  } else if (look === 'village') {
+    parts = [house([0.12, 0.15, 0.9, 0.8], 1, 1), house([1.1, 0.15, 1.88, 0.8], 2, 1 + (seed % 2)), trees(1, [1.0, 0.95]), house([0.15, 1.1, 0.95, 1.75], 3, 1)];
+    parts.push(score > 5 ? house([1.12, 1.1, 1.88, 1.78], 4, 2) : trees(2, [1.4, 1.3], [1.72, 1.62]));
+  } else if (look === 'town') {
+    const up = score > 14 ? 1 : 0;
+    parts = [house([0.08, 0.08, 0.95, 0.9], 1, 2 + up), shop([1.05, 0.08, 1.92, 0.9], 2, 3 + up), shop([0.08, 1.05, 0.95, 1.9], 3, 2), house([1.05, 1.05, 1.92, 1.9], 4, 2)];
+    lawn = false;
+  } else if (look === 'midrise') {
+    const t = Math.min(1, (score - 20) / 40);
+    parts = [flats([0.08, 0.08, 1.92, 0.95], 1, 5 + Math.round(t * 5)), shop([0.08, 1.1, 0.92, 1.9], 2, 2), house([1.08, 1.12, 1.92, 1.9], 3, 2)];
+    lawn = false;
+  } else if (look === 'tower') {
+    const t = Math.min(1, (score - 60) / 90);
+    parts = [tower([0.08, 0.08, 1.3, 1.3], 84 + t * 52 + (seed % 3) * 5, false), flats([1.42, 0.12, 1.92, 1.28], 1, 3), shop([0.1, 1.42, 0.92, 1.93], 2, 2), shop([1.02, 1.42, 1.9, 1.93], 3, 1)];
+    lawn = false;
   } else {
-    const t = Math.min(1, (score - 120) / 300);
-    const h = 176 + t * 44;
-    s = {
-      kind: 'tower',
-      height: h,
-      top: h + 62,
-      glass: pickFrom(GLASS, 2),
-      frame: pickFrom(FRAME, 6),
-      tiers: [[0.14, 0.5], [0.28, 0.8], [0.42, 1]],
-      crown: 'spire',
-      landmark: true,
-    };
+    const t = Math.min(1, (score - 150) / 300);
+    parts = [tower([0.06, 0.06, 1.38, 1.38], 150 + t * 50, true), flats([1.48, 0.1, 1.93, 1.3], 1, 5), shop([0.1, 1.46, 0.92, 1.93], 2, 2), shop([1.02, 1.46, 1.9, 1.93], 3, 2)];
+    lawn = false;
   }
-  s.seed = seed;
-  s.decay = decay;
-  if (decay) {
-    // grime: every colour drifts toward a dirty grey-brown
-    const k = decay === 2 ? 0.55 : 0.28;
-    for (const f of ['wall', 'glass', 'frame', 'awning', 'roof']) if (s[f]) s[f] = grime(s[f], k);
+  let top = 0;
+  for (const q of parts) {
+    if (q.kind === 'trees') continue;
+    q.top = q.h + (q.kind === 'tower' ? (q.landmark ? 62 : 34) : 16);
+    top = Math.max(top, q.top);
+    if (decay) {
+      // grime: every colour drifts toward a dirty grey-brown
+      const k = decay === 2 ? 0.55 : 0.28;
+      for (const f of ['wall', 'glass', 'frame', 'awning', 'roof']) if (q[f]) q[f] = grime(q[f], k);
+    }
   }
+  s = { look, parts, top, lawn, seed, decay };
   specCache.set(key, s);
   return s;
 }
@@ -306,73 +329,108 @@ function mast(ctx, base, len, state) {
   beacon(ctx, [base[0], base[1] - len], state);
 }
 
-function drawShop(ctx, lot, s, win, state) {
-  const { night } = state;
-  const b = inset(lot, 0.42);
-  const h = s.height;
-  box(ctx, b, 0, h, s.wall, night);
-  // Ground-floor shopfront
-  const front = (u, z) => P(b.x0 + (b.x1 - b.x0) * u, b.y1, z);
-  poly(ctx, [front(0.08, 1), front(0.92, 1), front(0.92, 9), front(0.08, 9)], s.decay ? shade('#2a2c33', night) : night > 0.35 ? '#ffe2a3' : shade('#bfe0ee', night));
-  facade(ctx, b, 'L', 12, h - 1, { ...win, style: 'punched', cols: 3, floorH: 12, glass: '#8fb8cc', wall: s.wall }, state);
-  facade(ctx, b, 'R', 1, h - 1, { ...win, style: 'punched', cols: 2, floorH: 12, glass: '#8fb8cc', wall: s.wall }, state);
-  // Awning
-  poly(
-    ctx,
-    [front(0, 12), front(1, 12), P(b.x1, b.y1 + 0.2, 8), P(b.x0, b.y1 + 0.2, 8)],
-    shade(s.awning, night)
-  );
-  box(ctx, grow(b, 0.03), h, h + 3, darker(s.wall, 0.82), night);
-  box(ctx, { x0: b.x0 + 0.15, y0: b.y0 + 0.15, x1: b.x0 + 0.45, y1: b.y0 + 0.45 }, h + 3, h + 9, '#8d95a3', night);
-  return b;
-}
-
-function drawApartment(ctx, lot, s, win, state) {
-  const { night } = state;
-  const b = inset(lot, 0.3);
-  const h = s.height;
-  box(ctx, b, 0, h, s.wall, night);
-  const o = { ...win, style: 'punched', floorH: 10, glass: '#7fa9c2', wall: s.wall, balcony: true };
-  facade(ctx, b, 'L', 2, h - 1, { ...o, cols: 5 }, state);
-  facade(ctx, b, 'R', 2, h - 1, { ...o, cols: 5 }, state);
-  box(ctx, grow(b, 0.03), h, h + 3, darker(s.wall, 0.8), night);
-  // Stairwell and water tower
-  box(ctx, { x0: b.x0 + 0.1, y0: b.y0 + 0.1, x1: b.x0 + 0.6, y1: b.y0 + 0.55 }, h + 3, h + 12, darker(s.wall, 0.9), night);
-  box(ctx, { x0: b.x1 - 0.5, y0: b.y0 + 0.2, x1: b.x1 - 0.2, y1: b.y0 + 0.5 }, h + 6, h + 15, '#7c8794', night);
-  // a better-off apartment block has a roof garden
-  if (s.garden && !s.decay) {
-    box(ctx, { x0: b.x0 + 0.15, y0: b.y0 + 0.75, x1: b.x1 - 0.15, y1: b.y1 - 0.12 }, h + 3, h + 5, '#5d9a4c', night);
-    box(ctx, { x0: b.x1 - 0.5, y0: b.y1 - 0.5, x1: b.x1 - 0.3, y1: b.y1 - 0.3 }, h + 5, h + 9, '#4b8a43', night);
+// A pitched roof with its ridge along the longer side
+function ridgeRoof(ctx, b, z, rise, color, night) {
+  const w = b.x1 - b.x0;
+  const d = b.y1 - b.y0;
+  const A = P(b.x0, b.y0, z);
+  const B = P(b.x1, b.y0, z);
+  const C = P(b.x1, b.y1, z);
+  const D = P(b.x0, b.y1, z);
+  const back = shade(darker(color, 0.55), night);
+  const left = shade(darker(color, 0.74), night);
+  const right = shade(darker(color, 0.66), night);
+  const front = shade(color, night);
+  if (w >= d) {
+    const ym = (b.y0 + b.y1) / 2;
+    const R1 = P(b.x0 + d * 0.3, ym, z + rise);
+    const R2 = P(b.x1 - d * 0.3, ym, z + rise);
+    poly(ctx, [A, B, R2, R1], back);
+    poly(ctx, [A, D, R1], left);
+    poly(ctx, [B, C, R2], right);
+    poly(ctx, [D, C, R2, R1], front);
+  } else {
+    const xm = (b.x0 + b.x1) / 2;
+    const R1 = P(xm, b.y0 + w * 0.3, z + rise);
+    const R2 = P(xm, b.y1 - w * 0.3, z + rise);
+    poly(ctx, [A, B, R1], back);
+    poly(ctx, [A, D, R2, R1], left);
+    poly(ctx, [B, C, R2, R1], right);
+    poly(ctx, [D, C, R2], front);
   }
-  return b;
 }
 
+const colsFor = (len, per) => Math.max(2, Math.round(len * per));
+
+// A house: one to three floors under a coloured pitched roof, with a door and a chimney
+function drawHouse(ctx, b, q, win, state) {
+  const { night } = state;
+  const w = b.x1 - b.x0;
+  const d = b.y1 - b.y0;
+  box(ctx, b, 0, q.h, q.wall, night);
+  const o = { ...win, style: 'punched', floorH: 9, glass: '#8fb8cc', wall: q.wall };
+  facade(ctx, b, 'L', 1, q.h - 1, { ...o, cols: colsFor(w, 3.4) }, state);
+  facade(ctx, b, 'R', 1, q.h - 1, { ...o, cols: colsFor(d, 3.4) }, state);
+  const front = (u, z) => P(b.x0 + w * u, b.y1, z);
+  poly(ctx, [front(0.42, 0), front(0.6, 0), front(0.6, 7), front(0.42, 7)], shade(darker(q.roof, 0.6), night));
+  const rise = Math.min(w, d) * 13;
+  ridgeRoof(ctx, grow(b, 0.05), q.h, rise, q.roof, night);
+  const cx = b.x0 + w * 0.22;
+  const cy = b.y0 + d * 0.3;
+  box(ctx, { x0: cx, y0: cy, x1: cx + 0.09, y1: cy + 0.09 }, q.h + rise * 0.45, q.h + rise + 3, darker(q.wall, 0.72), night);
+}
+
+// A shop: a glass shopfront under an awning, flats above, a flat roof
+function drawShop(ctx, b, q, win, state) {
+  const { night } = state;
+  const h = q.h;
+  const w = b.x1 - b.x0;
+  box(ctx, b, 0, h, q.wall, night);
+  const front = (u, z) => P(b.x0 + w * u, b.y1, z);
+  poly(ctx, [front(0.08, 1), front(0.92, 1), front(0.92, 8), front(0.08, 8)], win.decay ? shade('#2a2c33', night) : night > 0.35 ? '#ffe2a3' : shade('#bfe0ee', night));
+  const o = { ...win, style: 'punched', floorH: 11, glass: '#8fb8cc', wall: q.wall };
+  if (h > 14) facade(ctx, b, 'L', 12, h - 1, { ...o, cols: colsFor(w, 3.2) }, state);
+  facade(ctx, b, 'R', 1, h - 1, { ...o, cols: colsFor(b.y1 - b.y0, 3) }, state);
+  // Awning
+  poly(ctx, [front(0, 10.5), front(1, 10.5), P(b.x1, b.y1 + 0.16, 7.5), P(b.x0, b.y1 + 0.16, 7.5)], shade(q.awning, night));
+  box(ctx, grow(b, 0.03), h, h + 2.5, darker(q.wall, 0.8), night);
+  box(ctx, { x0: b.x0 + 0.12, y0: b.y0 + 0.12, x1: b.x0 + 0.34, y1: b.y0 + 0.34 }, h + 2.5, h + 7, '#8d95a3', night);
+}
+
+function drawApartment(ctx, b, q, win, state) {
+  const { night } = state;
+  const h = q.h;
+  box(ctx, b, 0, h, q.wall, night);
+  const o = { ...win, style: 'punched', floorH: 10, glass: '#7fa9c2', wall: q.wall, balcony: true };
+  facade(ctx, b, 'L', 2, h - 1, { ...o, cols: colsFor(b.x1 - b.x0, 3.4) }, state);
+  facade(ctx, b, 'R', 2, h - 1, { ...o, cols: colsFor(b.y1 - b.y0, 3.4) }, state);
+  box(ctx, grow(b, 0.03), h, h + 3, darker(q.wall, 0.78), night);
+  // Stairwell, and a roof garden on some
+  box(ctx, { x0: b.x0 + 0.08, y0: b.y0 + 0.08, x1: b.x0 + 0.36, y1: b.y0 + 0.34 }, h + 3, h + 11, darker(q.wall, 0.9), night);
+  if (q.garden && !win.decay && b.x1 - b.x0 > 1) box(ctx, { x0: b.x0 + 0.5, y0: b.y0 + 0.15, x1: b.x1 - 0.15, y1: b.y1 - 0.12 }, h + 3, h + 5, '#5d9a4c', night);
+}
+
+// lot is the tower's own footprint; inset() scales with it
 function drawTower(ctx, lot, s, win, state) {
   const { night, time } = state;
   const podium = inset(lot, s.landmark ? 0.06 : 0.12);
   const ph = s.landmark ? 16 : 12;
-  box(ctx, podium, 0, ph, '#8b93a1', night);
+  box(ctx, podium, 0, ph, darker(s.frame, 0.8), night);
   // Lobby glass
-  const lobby = s.decay ? shade('#2a2c33', night) : night > 0.35 ? '#ffe7b0' : shade('#cfe6f2', night);
+  const lobby = win.decay ? shade('#2a2c33', night) : night > 0.35 ? '#ffe7b0' : shade('#cfe6f2', night);
+  poly(ctx, [P(podium.x0 + 0.18, podium.y1, 2), P(podium.x1 - 0.18, podium.y1, 2), P(podium.x1 - 0.18, podium.y1, ph - 3), P(podium.x0 + 0.18, podium.y1, ph - 3)], lobby);
   poly(
     ctx,
-    [P(podium.x0 + 0.25, podium.y1, 2), P(podium.x1 - 0.25, podium.y1, 2), P(podium.x1 - 0.25, podium.y1, ph - 3), P(podium.x0 + 0.25, podium.y1, ph - 3)],
-    lobby
+    [P(podium.x1, podium.y1 - 0.18, 2), P(podium.x1, podium.y0 + 0.18, 2), P(podium.x1, podium.y0 + 0.18, ph - 3), P(podium.x1, podium.y1 - 0.18, ph - 3)],
+    win.decay ? shade('#24262c', night) : night > 0.35 ? '#e6c98a' : shade('#b4d0de', night)
   );
-  poly(
-    ctx,
-    [P(podium.x1, podium.y1 - 0.25, 2), P(podium.x1, podium.y0 + 0.25, 2), P(podium.x1, podium.y0 + 0.25, ph - 3), P(podium.x1, podium.y1 - 0.25, ph - 3)],
-    s.decay ? shade('#24262c', night) : night > 0.35 ? '#e6c98a' : shade('#b4d0de', night)
-  );
-  // money shows: a gold band around the podium of a well-kept tower
-  if (!s.decay) box(ctx, grow(podium, 0.015), ph - (s.landmark ? 3 : 2), ph, GOLD, night * 0.6);
 
   let z = ph;
   let b = podium;
   const o = { ...win, style: 'glass', floorH: 9, glass: s.glass };
   for (const [d, frac] of s.tiers) {
     b = inset(lot, d);
-    const zt = ph + (s.height - ph) * frac;
+    const zt = ph + (s.h - ph) * frac;
     box(ctx, b, z, zt, s.frame, night);
     const cols = Math.max(3, Math.round((b.x1 - b.x0) * 4.2));
     facade(ctx, b, 'L', z + 1, zt - 2, { ...o, cols }, state);
@@ -381,25 +439,23 @@ function drawTower(ctx, lot, s, win, state) {
   }
 
   if (s.landmark) {
-    // Tower crown that glows at night
-    const glow = s.decay ? s.frame : night > 0.35 ? '#8ff3ff' : lighter(s.glass, 0.45);
-    box(ctx, b, z, z + 5, glow, night > 0.35 && !s.decay ? 0 : night);
+    // Tower crown that glows at night, under a coloured pointed roof
+    const glow = win.decay ? s.frame : night > 0.35 ? '#8ff3ff' : lighter(s.glass, 0.45);
+    box(ctx, b, z, z + 5, glow, night > 0.35 && !win.decay ? 0 : night);
     const cap = inset(lot, 0.6);
-    box(ctx, cap, z + 5, z + 14, s.decay ? s.frame : GOLD, s.decay ? night : night * 0.6);
-    const apex = pyramid(ctx, cap, z + 14, 26, s.decay ? s.frame : '#f0cf6a', s.decay ? night : night * 0.6);
+    box(ctx, cap, z + 5, z + 14, s.frame, night);
+    const apex = pyramid(ctx, cap, z + 14, 26, s.roof, night);
     mast(ctx, apex, 18, state);
   } else if (s.crown === 'step') {
-    const c1 = { x0: b.x0 + 0.18, y0: b.y0 + 0.18, x1: b.x1 - 0.18, y1: b.y1 - 0.18 };
+    const c1 = { x0: b.x0 + 0.12, y0: b.y0 + 0.12, x1: b.x1 - 0.12, y1: b.y1 - 0.12 };
     box(ctx, c1, z, z + 9, s.frame, night);
-    const c2 = { x0: c1.x0 + 0.16, y0: c1.y0 + 0.16, x1: c1.x1 - 0.16, y1: c1.y1 - 0.16 };
-    box(ctx, c2, z + 9, z + 17, lighter(s.glass, 0.2), night);
-    mast(ctx, P((c2.x0 + c2.x1) / 2, (c2.y0 + c2.y1) / 2, z + 17), 12, state);
+    const apex = pyramid(ctx, c1, z + 9, 14, s.roof, night);
+    mast(ctx, apex, 10, state);
   } else {
     box(ctx, grow(b, 0.02), z, z + 3, darker(s.frame, 0.85), night);
-    box(ctx, { x0: b.x0 + 0.15, y0: b.y0 + 0.15, x1: b.x0 + 0.6, y1: b.y0 + 0.55 }, z + 3, z + 11, '#7a8492', night);
-    box(ctx, { x0: b.x1 - 0.5, y0: b.y1 - 0.5, x1: b.x1 - 0.2, y1: b.y1 - 0.2 }, z + 3, z + 8, '#8d97a5', night);
-    if (s.crown === 'antenna') mast(ctx, P(b.x0 + 0.37, b.y0 + 0.35, z + 11), 20, state);
-    else beacon(ctx, P(b.x0 + 0.37, b.y0 + 0.35, z + 11), state);
+    box(ctx, { x0: b.x0 + 0.1, y0: b.y0 + 0.1, x1: b.x0 + 0.42, y1: b.y0 + 0.38 }, z + 3, z + 11, '#7a8492', night);
+    if (s.crown === 'antenna') mast(ctx, P(b.x0 + 0.26, b.y0 + 0.24, z + 11), 20, state);
+    else beacon(ctx, P(b.x0 + 0.26, b.y0 + 0.24, z + 11), state);
   }
   // A building at work: a pulsing ring of light at the top
   if (win.working && night > 0.35) {
@@ -407,65 +463,73 @@ function drawTower(ctx, lot, s, win, state) {
     box(ctx, b, z - 4, z, '#52e08a', 0);
     ctx.globalAlpha = 1;
   }
-  return podium;
 }
 
 // The poorest building: a one-room wooden shack with a pitched roof
-function drawShack(ctx, lot, s, state) {
+function drawShack(ctx, b, s, win, state) {
   const { night } = state;
-  const b = inset(lot, 0.58);
-  box(ctx, b, 0, s.height, s.wall, night);
+  box(ctx, b, 0, s.h, s.wall, night);
   const front = (u, z) => P(b.x0 + (b.x1 - b.x0) * u, b.y1, z);
   poly(ctx, [front(0.12, 0), front(0.4, 0), front(0.4, 7.5), front(0.12, 7.5)], shade(darker(s.wall, 0.55), night));
-  const lit = night > 0.35 && !s.decay && rand01(s.seed) < 0.6;
-  poly(ctx, [front(0.56, 4), front(0.86, 4), front(0.86, 8), front(0.56, 8)], s.decay ? shade('#22242a', night) : lit ? '#ffd98a' : shade('#9fc3d6', night));
-  pyramid(ctx, grow(b, 0.09), s.height, 9, s.roof, night);
-  return b;
+  const lit = night > 0.35 && !win.decay && rand01(s.seed) < 0.6;
+  poly(ctx, [front(0.56, 4), front(0.86, 4), front(0.86, 8), front(0.56, 8)], win.decay ? shade('#22242a', night) : lit ? '#ffd98a' : shade('#9fc3d6', night));
+  ridgeRoof(ctx, grow(b, 0.08), s.h, 8, s.roof, night);
 }
 
 // Neglect: dirty streaks running down the walls, and weeds along the foot of the building
-function drawDecay(ctx, b, h, s, state) {
+function drawDecay(ctx, b, h, seed, decay, state) {
   const { night } = state;
-  const n = s.decay === 2 ? 7 : 3;
-  ctx.fillStyle = `rgba(28,22,14,${s.decay === 2 ? 0.3 : 0.2})`;
+  const n = decay === 2 ? 6 : 3;
+  ctx.fillStyle = `rgba(28,22,14,${decay === 2 ? 0.3 : 0.2})`;
   ctx.beginPath();
   for (let i = 0; i < n * 2; i++) {
     const left = i % 2 === 0;
-    const u = 0.06 + rand01(s.seed + i * 19) * 0.84;
-    const len = h * (0.25 + rand01(s.seed + i * 23) * 0.6);
+    const u = 0.06 + rand01(seed + i * 19) * 0.84;
+    const len = h * (0.25 + rand01(seed + i * 23) * 0.6);
     const at = (uu, z) => (left ? P(b.x0 + (b.x1 - b.x0) * uu, b.y1, z) : P(b.x1, b.y1 - (b.y1 - b.y0) * uu, z));
     trace(ctx, [at(u, h), at(u + 0.05, h), at(u + 0.035, h - len), at(u + 0.015, h - len)]);
   }
   ctx.fill();
-  ctx.fillStyle = shade(s.decay === 2 ? '#6f7a3a' : '#6f9247', night);
+  ctx.fillStyle = shade(decay === 2 ? '#6f7a3a' : '#6f9247', night);
   ctx.beginPath();
-  for (let i = 0; i < n * 3; i++) {
+  for (let i = 0; i < n * 2; i++) {
     const left = i % 2 === 0;
-    const u = rand01(s.seed + i * 41);
+    const u = rand01(seed + i * 41);
     const [x, y] = left ? P(b.x0 + (b.x1 - b.x0) * u, b.y1 + 0.04) : P(b.x1 + 0.04, b.y1 - (b.y1 - b.y0) * u);
-    const k = 2.5 + rand01(s.seed + i * 43) * (s.decay === 2 ? 4.5 : 2.5);
+    const k = 2.5 + rand01(seed + i * 43) * (decay === 2 ? 4.5 : 2.5);
     trace(ctx, [[x - 2.2, y], [x - 1, y - k * 0.7], [x - 0.3, y - 0.5], [x + 0.4, y - k], [x + 1, y - 0.5], [x + 2.2, y - k * 0.6], [x + 2.4, y]]);
   }
   ctx.fill();
 }
 
-// Returns { b: footprint, top: highest point } for labels and hit testing
+// Draws everything on a lot. Returns { b: footprint, top: highest point } for labels and hit testing
 function drawBuilding(ctx, lot, project, state) {
   const s = specOf(project);
   const working = project.workingCount > 0;
   const dark = state.night > 0.35;
-  const win = {
-    seed: s.seed,
-    working,
-    lit: s.decay === 2 ? 0 : s.decay ? 0.08 : working ? 0.78 : dark ? (s.kind === 'tower' ? 0.42 : 0.32) : 0.25,
-    decay: s.decay,
-    cool: s.kind === 'tower' ? 0.45 : 0.1,
-    tick: working ? state.time / 2500 : 0,
-  };
-  const b =
-    s.kind === 'shack' ? drawShack(ctx, lot, s, state) : s.kind === 'shop' ? drawShop(ctx, lot, s, win, state) : s.kind === 'apartment' ? drawApartment(ctx, lot, s, win, state) : drawTower(ctx, lot, s, win, state);
-  if (s.decay) drawDecay(ctx, b, s.kind === 'tower' ? (s.landmark ? 16 : 12) : s.height, s, state);
-  return { b, top: s.top };
+  for (const q of s.parts) {
+    if (q.kind === 'trees') {
+      q.at.forEach(([x, y], i) => drawTreeAt(ctx, lot.x0 + x, lot.y0 + y, s.seed + q.n * 31 + i * 7, state.night, 0.72));
+      continue;
+    }
+    const b = sub(lot, q.r);
+    const tall = q.kind === 'tower';
+    const win = {
+      seed: q.seed,
+      working,
+      lit: s.decay === 2 ? 0 : s.decay ? 0.08 : working ? 0.78 : dark ? (tall ? 0.42 : 0.32) : 0.25,
+      decay: s.decay,
+      cool: tall ? 0.45 : 0.1,
+      tick: working ? state.time / 2500 : 0,
+    };
+    if (q.kind === 'house') drawHouse(ctx, b, q, win, state);
+    else if (q.kind === 'shop') drawShop(ctx, b, q, win, state);
+    else if (q.kind === 'apartment') drawApartment(ctx, b, q, win, state);
+    else if (q.kind === 'tower') drawTower(ctx, b, q, win, state);
+    else drawShack(ctx, b, q, win, state);
+    if (s.decay) drawDecay(ctx, b, tall ? (q.landmark ? 16 : 12) : q.h, q.seed, s.decay, state);
+  }
+  return { b: inset(lot, 0.05), top: s.top };
 }
 
 const PALACE_TOP = 118;
@@ -530,8 +594,12 @@ function drawPalace(ctx, lot, state) {
 }
 
 function drawTree(ctx, tx, ty, seed, night) {
-  const p = P(tx + 0.3 + rand01(seed + 3) * 0.4, ty + 0.3 + rand01(seed + 4) * 0.4);
-  const s = 0.8 + rand01(seed) * 0.55;
+  drawTreeAt(ctx, tx + 0.3 + rand01(seed + 3) * 0.4, ty + 0.3 + rand01(seed + 4) * 0.4, seed, night);
+}
+
+function drawTreeAt(ctx, wx, wy, seed, night, scale = 1) {
+  const p = P(wx, wy);
+  const s = (0.8 + rand01(seed) * 0.55) * scale;
   ctx.fillStyle = `rgba(8,12,30,${0.22 - night * 0.1})`;
   ctx.beginPath();
   ctx.ellipse(p[0] + 7 * s, p[1] - 1, 10 * s, 4 * s, 0, 0, Math.PI * 2);
@@ -823,13 +891,14 @@ export function render(ctx, state) {
 
   // Ground
   const occupied = new Set();
+  const lawn = new Set(); // lots of houses stand on grass, not paving
   const plaza = new Set();
   const mark = (lot, set = occupied) => {
     for (let dx = 0; dx < 2; dx++) for (let dy = 0; dy < 2; dy++) set.add(lot.x0 + dx + ',' + (lot.y0 + dy));
   };
   mark(layout.palace);
   for (const lot of layout.plaza) mark(lot, plaza);
-  for (const p of state.projects) mark(p.lot);
+  for (const p of state.projects) mark(p.lot, specOf(p).lawn ? lawn : occupied);
 
   // The whole city is one slab with thickness
   const M = layout.max + 1;
@@ -878,10 +947,11 @@ export function render(ctx, state) {
           curbs.push([P(tx, ty + SW), P(tx + 1, ty + SW)], [P(tx, ty + 1 - SW), P(tx + 1, ty + 1 - SW)]);
           dashes.push([P(tx + da, ty + 0.5), P(tx + da + 0.38, ty + 0.5)]);
         }
-      } else if (occupied.has(wkey)) color = s % 2 ? '#b5b1a7' : '#aeaaa0';
+      } else if (occupied.has(wkey)) color = s % 2 ? '#d3cab6' : '#cbc2ad';
+      else if (lawn.has(wkey)) color = s % 2 ? '#8ccf63' : '#86c95e';
       else if (plaza.has(wkey)) color = (tx + ty) % 2 ? '#d9d2c0' : '#cfc7b3';
       else {
-        color = ['#74a65a', '#7bae60', '#6f9f55', '#79aa5c'][s % 4];
+        color = ['#7dbd5c', '#84c561', '#78b657', '#81c15d'][s % 4];
         if (rand01(s) < 0.34) drawables.push({ key: tx + ty, order: 0, tree: [tx, ty, s] });
       }
       const c = shade(color, night);
@@ -922,23 +992,23 @@ export function render(ctx, state) {
   ctx.fillStyle = `rgba(8,12,30,${0.15 - night * 0.07})`;
   ctx.beginPath();
   let soft = 1;
-  const shadow = (lot, d, h) => {
-    const b = inset(lot, d - 0.05); // slightly larger than the building, so the foot of the wall gets a contact shadow
+  const shadow = (r, h) => {
+    const b = grow(r, 0.05); // slightly larger than the building, so the foot of the wall gets a contact shadow
     const L = h * 0.014 * soft;
     trace(ctx, [P(b.x0, b.y1), P(b.x1, b.y1), P(b.x1 + L, b.y1 - L), P(b.x1 + L, b.y0 - L), P(b.x0 + L, b.y0 - L), P(b.x0, b.y0)]);
   };
-  shadow(V(layout.palace), 0, 70);
+  shadow(V(layout.palace), 70);
   for (const p of state.projects) {
-    const s = specOf(p);
-    shadow(V(p.lot), s.kind === 'shack' ? 0.58 : s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
+    const lot = V(p.lot);
+    for (const q of specOf(p).parts) if (q.kind !== 'trees') shadow(sub(lot, q.r), q.h);
   }
   ctx.fill();
   soft = 0.82;
   ctx.beginPath();
-  shadow(V(layout.palace), 0, 70);
+  shadow(V(layout.palace), 70);
   for (const p of state.projects) {
-    const s = specOf(p);
-    shadow(V(p.lot), s.kind === 'shack' ? 0.58 : s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
+    const lot = V(p.lot);
+    for (const q of specOf(p).parts) if (q.kind !== 'trees') shadow(sub(lot, q.r), q.h);
   }
   ctx.fill();
 
@@ -950,7 +1020,7 @@ export function render(ctx, state) {
     ctx.fillStyle = glow;
     for (let a = layout.min; a <= layout.max; a += PITCH) {
       for (let b = layout.min; b <= layout.max; b += PITCH) {
-        const [x, y] = P(a + 0.5, b + 0.5);
+        const [x, y] = P(a + 0.09, b + 0.91); // the pool of light sits under the lamp post, not in the middle of the intersection
         ctx.save();
         ctx.translate(x, y);
         ctx.scale(1, 0.5);

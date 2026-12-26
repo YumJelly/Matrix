@@ -313,6 +313,7 @@ function composer(projectId, s) {
 function openInspector(...nodes) {
   $('inspector-body').replaceChildren(...nodes.filter(Boolean));
   $('inspector').hidden = false;
+  restoreInspector(); // its width is only known once it is shown
 }
 
 function closeInspector() {
@@ -714,6 +715,86 @@ function setWide(wide) {
   const chat = $('chat');
   if (chat) chat.scrollTop = chat.scrollHeight;
 }
+// Panels can be dragged anywhere on screen by the strip at their top. The position is remembered per panel.
+let topLayer = 2;
+function makeDraggable(panel) {
+  const grip = panel.querySelector('.grip');
+  const sizer = panel.querySelector('.sizer');
+  const store = 'matrix.panel.' + panel.id;
+  const tall = panel.id === 'inspector'; // the inspector fills the height it is given; the desk only grows with its content
+  grip.title = t('panel.drag');
+  sizer.title = t('panel.resize');
+  let box = null; // { left, top, w?, h? }: null while the panel sits in its default place
+  try {
+    const p = JSON.parse(localStorage.getItem(store));
+    if (p && Number.isFinite(p.left) && Number.isFinite(p.top)) box = p;
+  } catch {}
+  // Put the panel where box says, kept on screen
+  const apply = () => {
+    if (!box) return;
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    if (box.w) box.w = Math.max(220, Math.min(W, box.w));
+    if (box.w) panel.style.width = box.w + 'px';
+    const w = panel.offsetWidth || box.w || 300;
+    box.left = Math.max(0, Math.min(W - w, box.left));
+    box.top = Math.max(0, Math.min(H - 48, box.top));
+    panel.style.left = box.left + 'px';
+    panel.style.top = box.top + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    const room = H - box.top - 12;
+    if (box.h) panel.style.height = Math.max(90, Math.min(room, box.h)) + 'px';
+    else if (tall) panel.style.height = Math.min(H - 76, room) + 'px';
+    panel.style.maxHeight = room + 'px';
+  };
+  const reset = () => {
+    box = null;
+    for (const k of ['left', 'top', 'right', 'bottom', 'width', 'height', 'maxHeight']) panel.style[k] = '';
+    localStorage.removeItem(store);
+  };
+  const drag = (handle, move) => {
+    let from = null;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const r = panel.getBoundingClientRect();
+      if (!box) box = { left: r.left, top: r.top };
+      from = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height };
+      handle.setPointerCapture(e.pointerId);
+      panel.classList.add('dragging');
+      panel.style.zIndex = String(++topLayer); // the panel being moved comes to the front
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!from) return;
+      move(from, e.clientX - from.x, e.clientY - from.y);
+      apply();
+    });
+    const end = () => {
+      if (!from) return;
+      from = null;
+      panel.classList.remove('dragging');
+      localStorage.setItem(store, JSON.stringify(box));
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  };
+  drag(grip, (from, dx, dy) => {
+    box.left = from.left + dx;
+    box.top = from.top + dy;
+  });
+  drag(sizer, (from, dx, dy) => {
+    box.w = Math.min(window.innerWidth - box.left, from.w + dx);
+    box.h = from.h + dy;
+  });
+  grip.addEventListener('dblclick', reset);
+  window.addEventListener('resize', apply);
+  apply();
+  return apply;
+}
+makeDraggable($('desk'));
+const restoreInspector = makeDraggable($('inspector'));
+
 $('expand-inspector').addEventListener('click', () => setWide(!$('inspector').classList.contains('wide')));
 setWide(false);
 $('daynight').addEventListener('click', () => {
