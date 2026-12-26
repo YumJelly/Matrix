@@ -16,6 +16,7 @@ const state = {
   cam: { x: 0, y: 0 },
   zoom: 1,
   rot: 0,
+  backdrop: localStorage.getItem('matrix.backdrop') === 'sky' ? 'sky' : 'rain', // what is behind the city: code rain or the sky
   night: 0,
   time: 0,
   width: 0,
@@ -1081,6 +1082,15 @@ $('daynight').addEventListener('click', () => {
   nightMode = { auto: 'day', day: 'night', night: 'auto' }[nightMode];
   updateTimeButton();
 });
+
+const updateBackdropButton = () => ($('backdrop').textContent = t('backdrop.label', t('backdrop.' + state.backdrop)));
+$('backdrop').addEventListener('click', () => {
+  state.backdrop = state.backdrop === 'rain' ? 'sky' : 'rain';
+  localStorage.setItem('matrix.backdrop', state.backdrop);
+  updateBackdropButton();
+});
+updateBackdropButton();
+$('backdrop').title = t('backdrop.tip');
 
 // Static text
 document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';

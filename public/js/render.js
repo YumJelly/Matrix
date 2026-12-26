@@ -1363,7 +1363,49 @@ function mixRgb(a, b, t) {
   return `rgb(${A.map((x, i) => Math.round(x + (B[i] - x) * t)).join(',')})`;
 }
 
+// Code rain backdrop: columns of green characters falling behind the city.
+// Every column is fixed by its index (speed, length, start), so nothing is stored between frames.
+const RAIN_CHARS = '0123456789ABCDEFabcdef<>/\\{}[]()=+-*#$%&@!?;:._|^~';
+const RAIN_CELL = 17;
+function drawRain(ctx, state) {
+  const { width, height, time } = state;
+  const g = ctx.createLinearGradient(0, 0, 0, height);
+  g.addColorStop(0, '#010503');
+  g.addColorStop(1, '#031209');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, width, height);
+  const t = time / 1000;
+  const rows = Math.ceil(height / RAIN_CELL) + 1;
+  ctx.font = '14px Consolas, "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let c = 0; c * RAIN_CELL < width + RAIN_CELL; c++) {
+    // two streams per column, so the screen never has an empty band
+    for (let k = 0; k < 2; k++) {
+      const seed = c * 7 + k * 3571;
+      const len = 8 + Math.floor(rand01(seed + 1) * 16);
+      const speed = 5 + rand01(seed + 2) * 11; // cells per second
+      const span = rows + len;
+      const head = Math.floor((t * speed + rand01(seed + 3) * span * 3) % span);
+      const dim = k ? 0.45 : 1;
+      for (let i = 0; i < len; i++) {
+        const row = head - i;
+        if (row < 0 || row >= rows) continue;
+        // each cell keeps its character for a moment, then flips to another one
+        const flip = Math.floor(t * (1.5 + rand01(seed + row * 13) * 3) + rand01(seed + row * 17) * 9);
+        const ch = RAIN_CHARS[Math.floor(rand01(seed * 31 + row * 101 + flip * 7) * RAIN_CHARS.length)];
+        if (i === 0) ctx.fillStyle = `rgba(214,255,226,${0.95 * dim})`;
+        else ctx.fillStyle = `rgba(48,${Math.round(235 - i * 4)},96,${(1 - i / len) * 0.8 * dim})`;
+        ctx.fillText(ch, c * RAIN_CELL + RAIN_CELL / 2, row * RAIN_CELL);
+      }
+    }
+  }
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
+}
+
 function drawSky(ctx, state) {
+  if (state.backdrop === 'rain') return drawRain(ctx, state);
   const { night, width, height, time } = state;
   const dusk = 1 - Math.abs(night - 0.5) * 2; // strongest at dusk and dawn
   const g = ctx.createLinearGradient(0, 0, 0, height);

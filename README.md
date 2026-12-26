@@ -56,6 +56,7 @@ npm run demo
 | Drag the bottom-right corner of a panel | Resize the panel. Position and size are remembered |
 | Click City Hall | City overview, connected platforms, residents at work |
 | "Time" button | Auto (follows your clock) / day / night |
+| "Backdrop" button | Green code rain (default) / sky. The choice is remembered in this browser |
 | "中文" / "English" button | Switch the interface language |
 
 ## Supported agents
