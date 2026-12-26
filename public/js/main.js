@@ -1,4 +1,4 @@
-import { buildLayout, iso, rotate } from './city.js';
+import { buildLayout, iso, rotate, wealthOf, decayOf, lookOf } from './city.js';
 import { Npc } from './npc.js';
 import { render, pointInPoly } from './render.js';
 import { t, has, lang, toggleLang } from './i18n.js';
@@ -470,13 +470,15 @@ function showProject(p) {
     el(
       'div',
       { class: 'row' },
-      el('span', { class: 'chip', text: t('tier.' + p.tier) }),
+      el('span', { class: 'chip', text: t('tier.' + lookOf(p)) }),
+      el('span', { class: 'chip wealth', text: t('project.wealth', wealthOf(p).toLocaleString()) }),
       el('span', { class: 'chip', text: t('project.sessions', p.sessionCount) }),
       el('span', { class: 'chip', text: size(p.bytes) }),
       p.workingCount ? el('span', { class: 'chip working', text: t('project.working', p.workingCount) }) : null
     ),
     el('div', { class: 'row' }, ...p.agents.map((a) => el('span', { class: 'chip', text: a }))),
     el('div', { class: 'muted', text: t('project.last', ago(p.lastActive)) }),
+    decayOf(p) ? el('div', { class: 'notice decay', text: t('decay.' + decayOf(p), Math.floor((Date.now() - p.lastActive) / 864e5)) }) : null,
     el('h2', { style: 'margin-top:14px', text: t('project.residents') }),
     el('div', {}, ...familyOrder(p.sessions).map((s) => sessionButton(p.id, s))),
     p.sessionCount > p.sessions.length ? el('div', { class: 'muted', text: t('project.more', p.sessions.length) }) : null,

@@ -17,6 +17,7 @@ The screenshots use the sample data from `npm run demo`, not real projects.
 - The **city** is all of your projects, growing outward ring by ring from **City Hall** in the centre.
 - Each **project** is a building. Depending on its size it is a shophouse, an apartment block, an office tower or a skyscraper, and together they form the skyline.
 - Each **agent** (one session of Claude Code, Codex CLI, Gemini CLI or any agent you connect) is a resident who lives by its real state: working, strolling, resting, going home to sleep at night.
+- The streets are normally empty of traffic. A car appears only when a resident drives to City Hall to see you.
 - **You are the mayor.** When an agent needs permission it walks to City Hall and waits; you approve or deny on screen.
 - **Residents with a problem come to you too**: an agent that asked you a question and is waiting (a yellow "?" above its head), or stopped on an error (a red "!"), walks to City Hall. Click City Hall to see who is waiting. Once you reply it goes back to work.
 - Click a building for the project, click a resident to see which agent it is and its full conversation.
@@ -99,14 +100,17 @@ To add a reader for another tool's log files, add a file in `server/providers/` 
 
 **Demolishing.** When a project is finished, click its building and press **Demolish this building** (it asks once more before doing it). This only removes the building from the city: no conversation is deleted and nothing in the project changes. The lot stays empty and the other buildings stay where they are; the next new project is built on the empty lot. A demolished building comes back on its own when its project becomes active again, and you can rebuild it by hand from the City Hall panel.
 
-**Building size** comes from a score: total log size in MB plus half the number of sessions.
+**More work, more money, a better building.** The building comes from a score: total log size in MB plus half the number of sessions. Click a building to see the "wealth" its project has built up.
 
 | Score | Building |
 |---|---|
-| under 2 | Shophouse (two or three floors with an awning) |
-| 2 to 20 | Apartment block (5 to 11 floors) |
-| 20 to 120 | Office tower (glass curtain wall; taller with a higher score) |
-| 120 and up | Skyscraper (three setbacks and a spire; the crown glows at night) |
+| under 0.6 | Shack (one room, pitched roof) |
+| 0.6 to 2 | Shophouse (two or three floors with an awning) |
+| 2 to 20 | Apartment block (5 to 11 floors; the better-off ones have a roof garden) |
+| 20 to 120 | Office tower (glass curtain wall; taller with a higher score; a gold band around the podium) |
+| 120 and up | Skyscraper (three setbacks, a gold crown and spire; glows at night) |
+
+**A project left alone for too long gets shabby.** After 14 days with no activity the building looks worn: dirty walls, some broken windows, weeds at the foot of the wall, hardly any lights at night. After 60 days it is derelict: windows boarded up, no lights at all, and the gold trim is gone. As soon as the project sees new work, the building is restored.
 
 A project always gets the same building: colour, setbacks and roof are derived from its identity. A building with an agent at work has more lit windows, and they flicker.
 

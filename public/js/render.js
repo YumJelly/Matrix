@@ -1,6 +1,6 @@
 // Rendering: the isometric city, buildings and residents. Everything is drawn with Canvas 2D; no image files are needed.
 
-import { iso, hash, rand01, rotate, viewLot, PITCH } from './city.js';
+import { iso, hash, rand01, rotate, viewLot, PITCH, workScore, decayOf, lookOf } from './city.js';
 import { t } from './i18n.js';
 
 const NIGHT_RGB = [14, 18, 48];
@@ -141,6 +141,11 @@ function facade(ctx, b, face, z0, z1, o, state) {
         const v = rand01(o.seed + Math.floor(c / 2) * 131 + Math.floor((r + (face === 'L' ? 0 : 3)) / 3) * 71 + side);
         key = v < 0.14 ? 'glint' : v < 0.42 ? 'bright' : 'pane';
       } else key = on ? 'bright' : 'pane';
+      if (o.decay) {
+        // a neglected building: some windows are broken, some boarded up
+        const d = rand01(o.seed + idx * 3 + 99);
+        if (d < (o.decay === 2 ? 0.5 : 0.16)) key = d < (o.decay === 2 ? 0.22 : 0.05) && !glass ? 'board' : 'broken';
+      }
       const quad = [
         at((c + mu) / o.cols, z0 + (r + za) * fh),
         at((c + 1 - mu) / o.cols, z0 + (r + za) * fh),
@@ -158,6 +163,8 @@ function facade(ctx, b, face, z0, z1, o, state) {
     bright: shade(darker(lighter(o.glass, 0.22), dim), night),
     glint: shade(darker(lighter(o.glass, 0.5), dim), night),
     off: shade(darker(o.glass, 0.5 * dim), night, 0.7),
+    board: shade(darker('#7a6248', dim), night),
+    broken: shade('#191b21', night, 0.4),
     warm: face === 'L' ? '#ffd98a' : '#e9c170',
     cool: face === 'L' ? '#d9eeff' : '#b9d3ea',
   };
@@ -208,22 +215,34 @@ const STONE = ['#d9d4c7', '#cfd3d8', '#e0d6c4', '#c9cdd2', '#d6c7b8'];
 const PASTEL = ['#e9c9a8', '#d8b4a0', '#c7d3c0', '#e3d2a7', '#b8c9d9', '#d9b8c4'];
 const AWNING = ['#c0392b', '#2a7f62', '#d68910', '#2e6f95', '#8e44ad'];
 
+const GOLD = '#d8b04a';
+
+function grime(hex, k) {
+  const a = rgbOf(hex);
+  const b = [98, 90, 80];
+  return hexOf(a.map((v, i) => v + (b[i] - v) * k));
+}
+
 // The look of a building is decided entirely by the project data, so the same project always shows the same tower
 const specCache = new Map();
 function specOf(p) {
-  const score = p.bytes / 1048576 + p.sessionCount * 0.5;
-  const key = p.id + '|' + p.tier + '|' + Math.round(score);
+  const score = workScore(p);
+  const decay = decayOf(p);
+  const look = lookOf(p);
+  const key = p.id + '|' + look + '|' + Math.round(score) + '|' + decay;
   let s = specCache.get(key);
   if (s) return s;
   const seed = hash(p.id);
   const pickFrom = (arr, shift) => arr[(seed >>> shift) % arr.length];
-  if (p.tier === 'hut') {
+  if (look === 'shack') {
+    s = { kind: 'shack', height: 10, top: 24, wall: ['#a9865c', '#9a7a58', '#b08f66'][seed % 3], roof: ['#7f4f3c', '#5f6a72', '#6d5a48'][(seed >>> 3) % 3] };
+  } else if (p.tier === 'hut') {
     const floors = 2 + (seed % 2);
     s = { kind: 'shop', height: floors * 12, top: floors * 12 + 10, wall: pickFrom(PASTEL, 2), awning: pickFrom(AWNING, 5) };
   } else if (p.tier === 'house') {
     const t = Math.min(1, (score - 2) / 18);
     const floors = 5 + Math.round(t * 6);
-    s = { kind: 'apartment', height: floors * 10, top: floors * 10 + 16, wall: pickFrom(STONE, 2) };
+    s = { kind: 'apartment', height: floors * 10, top: floors * 10 + 16, wall: pickFrom(STONE, 2), garden: t > 0.25 };
   } else if (p.tier === 'office') {
     const t = Math.min(1, (score - 20) / 100);
     const h = 104 + t * 62 + (seed % 3) * 6;
@@ -251,6 +270,12 @@ function specOf(p) {
     };
   }
   s.seed = seed;
+  s.decay = decay;
+  if (decay) {
+    // grime: every colour drifts toward a dirty grey-brown
+    const k = decay === 2 ? 0.55 : 0.28;
+    for (const f of ['wall', 'glass', 'frame', 'awning', 'roof']) if (s[f]) s[f] = grime(s[f], k);
+  }
   specCache.set(key, s);
   return s;
 }
@@ -288,7 +313,7 @@ function drawShop(ctx, lot, s, win, state) {
   box(ctx, b, 0, h, s.wall, night);
   // Ground-floor shopfront
   const front = (u, z) => P(b.x0 + (b.x1 - b.x0) * u, b.y1, z);
-  poly(ctx, [front(0.08, 1), front(0.92, 1), front(0.92, 9), front(0.08, 9)], night > 0.35 ? '#ffe2a3' : shade('#bfe0ee', night));
+  poly(ctx, [front(0.08, 1), front(0.92, 1), front(0.92, 9), front(0.08, 9)], s.decay ? shade('#2a2c33', night) : night > 0.35 ? '#ffe2a3' : shade('#bfe0ee', night));
   facade(ctx, b, 'L', 12, h - 1, { ...win, style: 'punched', cols: 3, floorH: 12, glass: '#8fb8cc', wall: s.wall }, state);
   facade(ctx, b, 'R', 1, h - 1, { ...win, style: 'punched', cols: 2, floorH: 12, glass: '#8fb8cc', wall: s.wall }, state);
   // Awning
@@ -314,6 +339,11 @@ function drawApartment(ctx, lot, s, win, state) {
   // Stairwell and water tower
   box(ctx, { x0: b.x0 + 0.1, y0: b.y0 + 0.1, x1: b.x0 + 0.6, y1: b.y0 + 0.55 }, h + 3, h + 12, darker(s.wall, 0.9), night);
   box(ctx, { x0: b.x1 - 0.5, y0: b.y0 + 0.2, x1: b.x1 - 0.2, y1: b.y0 + 0.5 }, h + 6, h + 15, '#7c8794', night);
+  // a better-off apartment block has a roof garden
+  if (s.garden && !s.decay) {
+    box(ctx, { x0: b.x0 + 0.15, y0: b.y0 + 0.75, x1: b.x1 - 0.15, y1: b.y1 - 0.12 }, h + 3, h + 5, '#5d9a4c', night);
+    box(ctx, { x0: b.x1 - 0.5, y0: b.y1 - 0.5, x1: b.x1 - 0.3, y1: b.y1 - 0.3 }, h + 5, h + 9, '#4b8a43', night);
+  }
   return b;
 }
 
@@ -323,7 +353,7 @@ function drawTower(ctx, lot, s, win, state) {
   const ph = s.landmark ? 16 : 12;
   box(ctx, podium, 0, ph, '#8b93a1', night);
   // Lobby glass
-  const lobby = night > 0.35 ? '#ffe7b0' : shade('#cfe6f2', night);
+  const lobby = s.decay ? shade('#2a2c33', night) : night > 0.35 ? '#ffe7b0' : shade('#cfe6f2', night);
   poly(
     ctx,
     [P(podium.x0 + 0.25, podium.y1, 2), P(podium.x1 - 0.25, podium.y1, 2), P(podium.x1 - 0.25, podium.y1, ph - 3), P(podium.x0 + 0.25, podium.y1, ph - 3)],
@@ -332,8 +362,10 @@ function drawTower(ctx, lot, s, win, state) {
   poly(
     ctx,
     [P(podium.x1, podium.y1 - 0.25, 2), P(podium.x1, podium.y0 + 0.25, 2), P(podium.x1, podium.y0 + 0.25, ph - 3), P(podium.x1, podium.y1 - 0.25, ph - 3)],
-    night > 0.35 ? '#e6c98a' : shade('#b4d0de', night)
+    s.decay ? shade('#24262c', night) : night > 0.35 ? '#e6c98a' : shade('#b4d0de', night)
   );
+  // money shows: a gold band around the podium of a well-kept tower
+  if (!s.decay) box(ctx, grow(podium, 0.015), ph - (s.landmark ? 3 : 2), ph, GOLD, night * 0.6);
 
   let z = ph;
   let b = podium;
@@ -350,11 +382,11 @@ function drawTower(ctx, lot, s, win, state) {
 
   if (s.landmark) {
     // Tower crown that glows at night
-    const glow = night > 0.35 ? '#8ff3ff' : lighter(s.glass, 0.45);
-    box(ctx, b, z, z + 5, glow, night > 0.35 ? 0 : night);
+    const glow = s.decay ? s.frame : night > 0.35 ? '#8ff3ff' : lighter(s.glass, 0.45);
+    box(ctx, b, z, z + 5, glow, night > 0.35 && !s.decay ? 0 : night);
     const cap = inset(lot, 0.6);
-    box(ctx, cap, z + 5, z + 14, s.frame, night);
-    const apex = pyramid(ctx, cap, z + 14, 26, lighter(s.glass, 0.25), night);
+    box(ctx, cap, z + 5, z + 14, s.decay ? s.frame : GOLD, s.decay ? night : night * 0.6);
+    const apex = pyramid(ctx, cap, z + 14, 26, s.decay ? s.frame : '#f0cf6a', s.decay ? night : night * 0.6);
     mast(ctx, apex, 18, state);
   } else if (s.crown === 'step') {
     const c1 = { x0: b.x0 + 0.18, y0: b.y0 + 0.18, x1: b.x1 - 0.18, y1: b.y1 - 0.18 };
@@ -378,6 +410,45 @@ function drawTower(ctx, lot, s, win, state) {
   return podium;
 }
 
+// The poorest building: a one-room wooden shack with a pitched roof
+function drawShack(ctx, lot, s, state) {
+  const { night } = state;
+  const b = inset(lot, 0.58);
+  box(ctx, b, 0, s.height, s.wall, night);
+  const front = (u, z) => P(b.x0 + (b.x1 - b.x0) * u, b.y1, z);
+  poly(ctx, [front(0.12, 0), front(0.4, 0), front(0.4, 7.5), front(0.12, 7.5)], shade(darker(s.wall, 0.55), night));
+  const lit = night > 0.35 && !s.decay && rand01(s.seed) < 0.6;
+  poly(ctx, [front(0.56, 4), front(0.86, 4), front(0.86, 8), front(0.56, 8)], s.decay ? shade('#22242a', night) : lit ? '#ffd98a' : shade('#9fc3d6', night));
+  pyramid(ctx, grow(b, 0.09), s.height, 9, s.roof, night);
+  return b;
+}
+
+// Neglect: dirty streaks running down the walls, and weeds along the foot of the building
+function drawDecay(ctx, b, h, s, state) {
+  const { night } = state;
+  const n = s.decay === 2 ? 7 : 3;
+  ctx.fillStyle = `rgba(28,22,14,${s.decay === 2 ? 0.3 : 0.2})`;
+  ctx.beginPath();
+  for (let i = 0; i < n * 2; i++) {
+    const left = i % 2 === 0;
+    const u = 0.06 + rand01(s.seed + i * 19) * 0.84;
+    const len = h * (0.25 + rand01(s.seed + i * 23) * 0.6);
+    const at = (uu, z) => (left ? P(b.x0 + (b.x1 - b.x0) * uu, b.y1, z) : P(b.x1, b.y1 - (b.y1 - b.y0) * uu, z));
+    trace(ctx, [at(u, h), at(u + 0.05, h), at(u + 0.035, h - len), at(u + 0.015, h - len)]);
+  }
+  ctx.fill();
+  ctx.fillStyle = shade(s.decay === 2 ? '#6f7a3a' : '#6f9247', night);
+  ctx.beginPath();
+  for (let i = 0; i < n * 3; i++) {
+    const left = i % 2 === 0;
+    const u = rand01(s.seed + i * 41);
+    const [x, y] = left ? P(b.x0 + (b.x1 - b.x0) * u, b.y1 + 0.04) : P(b.x1 + 0.04, b.y1 - (b.y1 - b.y0) * u);
+    const k = 2.5 + rand01(s.seed + i * 43) * (s.decay === 2 ? 4.5 : 2.5);
+    trace(ctx, [[x - 2.2, y], [x - 1, y - k * 0.7], [x - 0.3, y - 0.5], [x + 0.4, y - k], [x + 1, y - 0.5], [x + 2.2, y - k * 0.6], [x + 2.4, y]]);
+  }
+  ctx.fill();
+}
+
 // Returns { b: footprint, top: highest point } for labels and hit testing
 function drawBuilding(ctx, lot, project, state) {
   const s = specOf(project);
@@ -386,11 +457,14 @@ function drawBuilding(ctx, lot, project, state) {
   const win = {
     seed: s.seed,
     working,
-    lit: working ? 0.78 : dark ? (s.kind === 'tower' ? 0.42 : 0.32) : 0.25,
+    lit: s.decay === 2 ? 0 : s.decay ? 0.08 : working ? 0.78 : dark ? (s.kind === 'tower' ? 0.42 : 0.32) : 0.25,
+    decay: s.decay,
     cool: s.kind === 'tower' ? 0.45 : 0.1,
     tick: working ? state.time / 2500 : 0,
   };
-  const b = s.kind === 'shop' ? drawShop(ctx, lot, s, win, state) : s.kind === 'apartment' ? drawApartment(ctx, lot, s, win, state) : drawTower(ctx, lot, s, win, state);
+  const b =
+    s.kind === 'shack' ? drawShack(ctx, lot, s, state) : s.kind === 'shop' ? drawShop(ctx, lot, s, win, state) : s.kind === 'apartment' ? drawApartment(ctx, lot, s, win, state) : drawTower(ctx, lot, s, win, state);
+  if (s.decay) drawDecay(ctx, b, s.kind === 'tower' ? (s.landmark ? 16 : 12) : s.height, s, state);
   return { b, top: s.top };
 }
 
@@ -493,39 +567,17 @@ function drawTree(ctx, tx, ty, seed, night) {
 }
 
 const m3 = (v) => ((v % PITCH) + PITCH) % PITCH;
-const WALK = 0.41;
+const WALK = 0.38;
 
-// Residents walk on the sidewalk at the roadside, not down the middle of the roadway. They cut diagonally across the corner when turning.
+// Residents walk on the sidewalk at the roadside, never in the roadway. Along a road they keep to one side;
+// inside an intersection they round the sidewalk corner and cross on the crosswalk along its edge.
 function walkPos(pos) {
   const dRow = Math.abs(m3(pos.y) - 2.5);
   const dCol = Math.abs(m3(pos.x) - 2.5);
-  const w = Math.max(0, Math.min(1, 1 - dRow / 0.5));
-  return { x: pos.x - (dCol < 0.5 ? WALK * (1 - w) : 0), y: pos.y - WALK * w };
-}
-
-const CAR_COLORS = ['#c8ccd2', '#2f3440', '#b23a3a', '#2f5f9e', '#e3e0d6', '#55606e', '#d2a23a', '#3d7a5a'];
-
-// Cars on the road: their position is decided entirely by time, so no state is kept. They drive on the right, and there are fewer at night.
-function carsOf(layout, time, night) {
-  const out = [];
-  const length = layout.max - layout.min + 1;
-  let k = 0;
-  for (let c = layout.min; c <= layout.max; c += PITCH, k++) {
-    for (let axis = 0; axis < 2; axis++) {
-      const n = night > 0.6 ? 1 : 2;
-      for (let i = 0; i < n; i++) {
-        const seed = k * 97 + axis * 31 + i * 13 + 5;
-        const dir = (k + i + axis) % 2 ? 1 : -1;
-        const speed = 1.1 + rand01(seed) * 1.3;
-        const u = ((time / 1000) * speed + rand01(seed + 1) * length) % length;
-        const along = dir > 0 ? layout.min + u : layout.max + 1 - u;
-        const across = c + 0.5 + dir * 0.17 * (axis ? -1 : 1);
-        if (along < layout.min + 0.4 || along > layout.max + 0.6) continue;
-        out.push({ x: axis ? across : along, y: axis ? along : across, axis, dir, color: CAR_COLORS[seed % CAR_COLORS.length] });
-      }
-    }
-  }
-  return out;
+  return {
+    x: pos.x - (dCol < 0.5 ? WALK * (1 - dCol / 0.5) : 0),
+    y: pos.y - (dRow < 0.5 ? WALK * (1 - dRow / 0.5) : 0),
+  };
 }
 
 function drawCar(ctx, car, night) {
@@ -584,7 +636,40 @@ function drawLamp(ctx, lx, ly, night) {
 
 const CAPS = { claude: '#d9825b', codex: '#2fa58a', gemini: '#4f8fe8', ingest: '#a7afc0' };
 
+// A resident on the way to City Hall takes a car. It is the only traffic in the city.
+function drawRide(ctx, npc, state) {
+  const h = npc.head;
+  const lx = npc.pos.x - h.y * 0.13; // keep to the right-hand lane
+  const ly = npc.pos.y + h.x * 0.13;
+  const v = rotate(lx, ly, state.rot);
+  const v2 = rotate(lx + h.x, ly + h.y, state.rot);
+  const axis = Math.abs(v2.y - v.y) > Math.abs(v2.x - v.x) ? 1 : 0;
+  const dir = Math.sign(axis ? v2.y - v.y : v2.x - v.x) || 1;
+  drawCar(ctx, { x: v.x, y: v.y, axis, dir, color: npc.shirt }, state.night);
+  const [x, y] = P(v.x, v.y);
+  if (state.selectedNpc === npc.id) {
+    ctx.strokeStyle = '#ffb703';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 16, 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const asking = npc.reason === 'question';
+  const by = y - 20;
+  ctx.fillStyle = asking ? '#ffb703' : '#e63946';
+  ctx.beginPath();
+  ctx.roundRect(x - 6, by - 6, 12, 12, 4);
+  ctx.fill();
+  ctx.font = '600 8px system-ui, sans-serif';
+  ctx.fillStyle = asking ? '#22263a' : '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(asking ? '?' : '!', x, by + 0.5);
+  return { id: npc.id, x, y: y - 5 };
+}
+
 function drawNpc(ctx, npc, state) {
+  if (npc.riding) return drawRide(ctx, npc, state);
   const { night, time } = state;
   const w = walkPos(npc.pos);
   const v = rotate(w.x, w.y, state.rot);
@@ -758,7 +843,7 @@ export function render(ctx, state) {
   const curbs = [];
   const zebra = [];
   const rect = (ax, ay, bx, by) => [P(ax, ay), P(bx, ay), P(bx, by), P(ax, by)];
-  const SW = 0.17; // width of the sidewalk
+  const SW = 0.24; // width of the sidewalk
   ctx.lineWidth = 1;
   for (let ty = layout.min; ty <= layout.max; ty++) {
     for (let tx = layout.min; tx <= layout.max; tx++) {
@@ -772,21 +857,25 @@ export function render(ctx, state) {
         color = '#40454e';
         // The four corners of an intersection are sidewalk
         walks.push(rect(tx, ty, tx + SW, ty + SW), rect(tx + 1 - SW, ty, tx + 1, ty + SW), rect(tx, ty + 1 - SW, tx + SW, ty + 1), rect(tx + 1 - SW, ty + 1 - SW, tx + 1, ty + 1));
+        // Crosswalks run along the four edges, joining the sidewalk corners: this is where residents cross
+        const step = (1 - 2 * SW - 0.06) / 5;
+        for (let k = 0; k < 5; k++) {
+          const a = SW + 0.03 + k * step;
+          zebra.push(rect(tx + a, ty + 0.03, tx + a + step * 0.55, ty + SW - 0.03), rect(tx + a, ty + 1 - SW + 0.03, tx + a + step * 0.55, ty + 1 - 0.03));
+          zebra.push(rect(tx + 0.03, ty + a, tx + SW - 0.03, ty + a + step * 0.55), rect(tx + 1 - SW + 0.03, ty + a, tx + 1 - 0.03, ty + a + step * 0.55));
+        }
       } else if (rx || ry) {
         color = s % 2 ? '#474c57' : '#434852';
         // Both sides of the road are sidewalk; the end next to the intersection gets a crosswalk, the other end a centre line
         const near = m3(rx ? ty : tx) === 1; // the intersection is on the side with the larger coordinate
-        const za = near ? 0.7 : 0.08;
         const da = near ? 0.12 : 0.5;
         if (rx) {
           walks.push(rect(tx, ty, tx + SW, ty + 1), rect(tx + 1 - SW, ty, tx + 1, ty + 1));
           curbs.push([P(tx + SW, ty), P(tx + SW, ty + 1)], [P(tx + 1 - SW, ty), P(tx + 1 - SW, ty + 1)]);
-          for (let k = 0; k < 5; k++) zebra.push(rect(tx + 0.215 + k * 0.125, ty + za, tx + 0.285 + k * 0.125, ty + za + 0.22));
           dashes.push([P(tx + 0.5, ty + da), P(tx + 0.5, ty + da + 0.38)]);
         } else {
           walks.push(rect(tx, ty, tx + 1, ty + SW), rect(tx, ty + 1 - SW, tx + 1, ty + 1));
           curbs.push([P(tx, ty + SW), P(tx + 1, ty + SW)], [P(tx, ty + 1 - SW), P(tx + 1, ty + 1 - SW)]);
-          for (let k = 0; k < 5; k++) zebra.push(rect(tx + za, ty + 0.215 + k * 0.125, tx + za + 0.22, ty + 0.285 + k * 0.125));
           dashes.push([P(tx + da, ty + 0.5), P(tx + da + 0.38, ty + 0.5)]);
         }
       } else if (occupied.has(wkey)) color = s % 2 ? '#b5b1a7' : '#aeaaa0';
@@ -841,7 +930,7 @@ export function render(ctx, state) {
   shadow(V(layout.palace), 0, 70);
   for (const p of state.projects) {
     const s = specOf(p);
-    shadow(V(p.lot), s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
+    shadow(V(p.lot), s.kind === 'shack' ? 0.58 : s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
   }
   ctx.fill();
   soft = 0.82;
@@ -849,7 +938,7 @@ export function render(ctx, state) {
   shadow(V(layout.palace), 0, 70);
   for (const p of state.projects) {
     const s = specOf(p);
-    shadow(V(p.lot), s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
+    shadow(V(p.lot), s.kind === 'shack' ? 0.58 : s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
   }
   ctx.fill();
 
@@ -880,10 +969,9 @@ export function render(ctx, state) {
   for (let a = layout.min; a <= layout.max; a += PITCH) {
     for (let b = layout.min; b <= layout.max; b += PITCH) drawables.push({ key: a + b, order: 0, lamp: [a + 0.09, b + 0.91] });
   }
-  for (const car of carsOf(layout, state.time, night)) drawables.push({ key: Math.floor(car.x) + Math.floor(car.y), order: 1.5, car });
   for (const n of state.npcs) {
     if (n.hidden) continue;
-    const w = walkPos(n.pos);
+    const w = n.riding ? n.pos : walkPos(n.pos);
     const v = rotate(w.x, w.y, rot);
     drawables.push({ key: Math.floor(v.x) + Math.floor(v.y), order: 2, npc: n });
   }
@@ -894,7 +982,6 @@ export function render(ctx, state) {
   for (const d of drawables) {
     if (d.tree) drawTree(ctx, d.tree[0], d.tree[1], d.tree[2], night);
     else if (d.lamp) drawLamp(ctx, d.lamp[0], d.lamp[1], night);
-    else if (d.car) drawCar(ctx, d.car, night);
     else if (d.npc) hits.npcs.push(drawNpc(ctx, d.npc, state));
     else {
       const lot = d.lot;

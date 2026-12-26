@@ -32,7 +32,8 @@ function scanCity() {
     for (let k = 0; k < Math.min(count, 3); k++) {
       const seed = i * 7 + k * 3;
       const status = k > 0 ? 'asleep' : ['working', 'idle', 'resting', 'working', 'asleep'][seed % 5];
-      const age = { working: 5e3, idle: 6e5, resting: 4e6, asleep: 2e8 }[status];
+      // some projects have been left alone for a month or more, so their buildings show neglect
+      const age = { working: 5e3, idle: 6e5, resting: 4e6, asleep: k ? 2e8 : i % 2 ? 9e9 : 2.6e9 }[status];
       sessions.push({
         key: `${provider}:demo-${i}-${k}`,
         id: `demo-${i}-${k}`,
@@ -74,7 +75,7 @@ function scanCity() {
       named: renamed[id] ? 'custom' : 'folder',
       cwd: `/home/demo/${name}`,
       sessionCount: count,
-      bytes: count * 3e6,
+      bytes: name === 'dotfiles' ? 5e4 : count * 3e6, // one project with almost no work: a shack
       firstSeen: start - (NAMES.length - i) * 864e5,
       lastActive: sessions[0].lastActive,
       tier,

@@ -110,6 +110,27 @@ export function viewLot(lot, k) {
   return { ...lot, x0, y0, x1: x0 + 2, y1: y0 + 2, sortKey: x0 + y0 + 2 };
 }
 
+// How much work a project has seen: megabytes of history plus half a point per session.
+export function workScore(p) {
+  return p.bytes / 1048576 + p.sessionCount * 0.5;
+}
+
+// The money a project has earned, shown in its panel. More work, more money, better building.
+export function wealthOf(p) {
+  return Math.round(workScore(p) * 100) * 10;
+}
+
+// 0 = lived in, 1 = worn (untouched for two weeks), 2 = derelict (untouched for two months)
+export function decayOf(p, now = Date.now()) {
+  const days = (now - p.lastActive) / 864e5;
+  return days > 60 ? 2 : days > 14 ? 1 : 0;
+}
+
+// The poorest projects are wooden shacks
+export function lookOf(p) {
+  return p.tier === 'hut' && workScore(p) < 0.6 ? 'shack' : p.tier;
+}
+
 export function isRoadTile(tx, ty) {
   return mod(tx, PITCH) === 2 || mod(ty, PITCH) === 2;
 }

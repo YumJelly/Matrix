@@ -45,7 +45,8 @@ public/js/i18n.js     中英文字表
 - **區域網路模式**（`npm run lan`，即 `MATRIX_LAN=1`）預設關閉。開啟時另外綁定私有網段的位址，刻意不綁 `0.0.0.0`（使用者的電腦同時有公開 IP）。非 loopback 的請求要先用密碼登入，而且一律唯讀：所有 POST（審批、改名、拆除、ingest、hook）都回 403。不要放寬這一點，否則區網上的裝置就能替使用者批准 agent 的權限請求。「記住這台裝置」把 token 的雜湊存在 `~/.matrix/devices.json`，伺服器啟動時讀一次；記住的裝置同樣唯讀。
 - **交辦任務**（`server/dispatch.js`）只支援 Claude Code。新任務是 `claude -p`，接著講是 `claude -p --resume <id>`，prompt 走 stdin。刻意不傳任何權限相關的旗標：權限模式維持 Claude Code 的預設值，需要權限的動作靠審批 hook 送到市長辦公桌。不要加「略過權限」或自動允許的選項。正在工作的 session 不能交辦（避免兩個行程寫同一個紀錄檔）。只有本機（loopback）能交辦。
 - **子 agent** 的紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`（旁邊的 `.meta.json` 有 `agentType`、`description`）。只顯示 30 分鐘內有動靜的；session 的 `parent` 欄位是主 agent 的 key；不算進 session 數量；不能直接交辦。
-- **居民畫在人行道上**：`npc.pos` 仍然在道路中線（路線計算沒變），繪製時用 `render.js` 的 `walkPos()` 偏到路邊。車子的位置完全由時間算出來，沒有狀態。
+- **居民畫在人行道上**：`npc.pos` 仍然在道路中線（路線計算沒變），繪製時用 `render.js` 的 `walkPos()` 偏到路邊。在路口會繞過人行道轉角、走路口邊緣的斑馬線；閒逛的停留點不會落在路口（`npc.js` 會把目標移回建築前面）。**街上沒有背景車流**（使用者明確不要）：只有 `petition` 模式、正在前往市政府的居民會畫成車子（`npc.riding`、`drawRide()`）。
+- **貧富與破舊**都在前端算（`public/js/city.js` 的 `workScore()`、`wealthOf()`、`decayOf()`、`lookOf()`），伺服器的 `tier` 沒變。分數小於 0.6 的 `hut` 畫成小木屋；`decayOf()` 依專案的 `lastActive` 回傳 0、1（超過 14 天）、2（超過 60 天），`specOf()` 把顏色調髒、`facade()` 畫破窗與木板、`drawDecay()` 畫污漬與雜草。
 - **需要市長注意的居民**：session 的 `attention` 欄位是 `'question'`（用了 AskUserQuestion，或最後一則 assistant 文字以問號結尾）、`'error'`（`isApiErrorMessage`）或 `null`，由 `providers/claude.js` 的 `attentionOf()` 判斷，之後只要有 user 紀錄就清掉。前端 `updatePetitioners()` 把待審批、交辦失敗、error、question 的居民都送到市政府，原因放在 `npc.reason`。子 agent 不算。
 - **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
 - **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。
@@ -53,7 +54,7 @@ public/js/i18n.js     中英文字表
 
 ## 目前狀態
 
-已完成：城市與天際線美術（柏油路、人行道、斑馬線、車流、路燈、雲、玻璃反光）、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語、區域網路模式、交辦任務給 Claude Code、子 agent 居民、面板展開。
+已完成：城市與天際線美術（柏油路、人行道、斑馬線、路燈、雲、玻璃反光）、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語、區域網路模式、交辦任務給 Claude Code、子 agent 居民、面板展開、有問題的居民到市政府、依工作量的貧富外觀、久未活動的破舊外觀。
 
 還沒驗證：
 

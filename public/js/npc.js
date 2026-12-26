@@ -30,6 +30,8 @@ export class Npc {
     this.hidden = false;
     this.agent = agent;
     this.steps = 0;
+    this.head = { x: 1, y: 0 }; // direction of travel, used to point the car
+    this.riding = false; // drives to City Hall; everything else is on foot
     this.reason = null; // why it is waiting at City Hall: 'approval' | 'question' | 'error'
   }
 
@@ -52,7 +54,9 @@ export class Npc {
       this.pauseUntil = 0;
       if (mode === 'petition') {
         const k = [...env.petitioners].indexOf(this.id);
-        this.goTo({ x: env.palace.door.x + (k - (env.petitioners.size - 1) / 2) * 0.45, y: env.palace.door.y });
+        // keep the waiting spots in front of City Hall, never out in the intersection
+        const off = Math.max(-0.8, Math.min(0.8, (k - (env.petitioners.size - 1) / 2) * 0.4));
+        this.goTo({ x: env.palace.door.x + off, y: env.palace.door.y });
       } else if (mode === 'work' || mode === 'sleep') {
         this.goTo(this.home(lot));
       } else {
@@ -61,7 +65,7 @@ export class Npc {
     }
 
     if (this.path.length) {
-      const speed = mode === 'petition' ? 2.4 : mode === 'work' ? 1.8 : 1.1;
+      const speed = mode === 'petition' ? 3.2 : mode === 'work' ? 1.8 : 1.1;
       let left = speed * dt;
       while (left > 0 && this.path.length) {
         const t = this.path[0];
@@ -77,15 +81,18 @@ export class Npc {
           this.pos.x += (dx / d) * left;
           this.pos.y += (dy / d) * left;
           if (Math.abs(dx - dy) > 0.001) this.facing = dx - dy > 0 ? 1 : -1;
+          this.head = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
           left = 0;
         }
       }
       this.walking = this.path.length > 0;
+      this.riding = mode === 'petition' && this.walking;
       if (!this.walking) this.pauseUntil = now + 2000 + rand01(this.seed + ++this.steps) * 5000;
       return;
     }
 
     this.walking = false;
+    this.riding = false;
     if (mode === 'sleep') {
       this.hidden = true; // goes indoors to sleep
     } else if ((mode === 'wander' || mode === 'rest') && now > this.pauseUntil) {
@@ -97,6 +104,11 @@ export class Npc {
       if (mode === 'wander' && r2 < 0.35) target.y += r2 < 0.17 ? PITCH : -PITCH; // detour to the next street over
       target.x = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.x));
       target.y = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.y));
+      // never stop where a road crosses: move the spot back in front of a lot
+      const m = (((target.x % PITCH) + PITCH) % PITCH);
+      if (m < 0.2) target.x += 0.2 - m;
+      else if (m > 1.8) target.x += m < 2.5 && target.x - (m - 1.8) > env.min + 1 ? 1.8 - m : 3.2 - m;
+      if (target.x > env.max) target.x -= 1.4;
       this.goTo(target);
       if (mode === 'rest') this.pauseUntil = now + 8000;
     }
