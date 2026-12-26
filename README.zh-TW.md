@@ -6,6 +6,14 @@
 
 把 AI agent 的工作變成一座城市。
 
+![白天的城市](docs/zh-TW/city-day.jpg)
+
+| 夜晚 | 點建築看專案與住在裡面的 agent |
+| --- | --- |
+| ![夜晚的城市](docs/zh-TW/city-night.jpg) | ![建築面板](docs/zh-TW/building-panel.jpg) |
+
+圖片是 `npm run demo` 的示範資料，不是真實的專案。
+
 - **城市**是你所有的專案，從中央的**市政府**一圈一圈向外擴張。
 - 每個**專案**是一棟建築，依規模變成店屋、公寓、辦公大樓或摩天樓，合起來就是城市的天際線。
 - 每個 **agent**（Claude Code、Codex CLI、Gemini CLI 或任何你接進來的 agent 的一個 session）是一位居民，會依真實狀態過日子：工作、散步、休息、晚上回家睡覺。

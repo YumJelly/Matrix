@@ -6,6 +6,14 @@
 
 Turn the work of your AI agents into a city.
 
+![The city by day](docs/en/city-day.jpg)
+
+| At night | Click a building for the project and the agents living in it |
+| --- | --- |
+| ![The city at night](docs/en/city-night.jpg) | ![Building panel](docs/en/building-panel.jpg) |
+
+The screenshots use the sample data from `npm run demo`, not real projects.
+
 - The **city** is all of your projects, growing outward ring by ring from **City Hall** in the centre.
 - Each **project** is a building. Depending on its size it is a shophouse, an apartment block, an office tower or a skyscraper, and together they form the skyline.
 - Each **agent** (one session of Claude Code, Codex CLI, Gemini CLI or any agent you connect) is a resident who lives by its real state: working, strolling, resting, going home to sleep at night.
