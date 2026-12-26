@@ -1,15 +1,15 @@
 // Residents: each agent session is an NPC that lives its day according to its real status.
 //   working  → goes indoors to work; look inside by opening the building
-//   idle     → strolls the nearby streets
-//   resting  → stays near home, moving now and then
+//   idle, resting → slacks off at its own front door: a deck chair and a drink, a nap, its phone, a ball
 //   awaiting approval → walks to the City Hall entrance and waits for the mayor
 //   night    → those not working go home to sleep
 
-import { hash, rand01, route, PITCH } from './city.js';
+import { hash, rand01, route } from './city.js';
 import { t } from './i18n.js';
 
 const SHIRTS = ['#e76f51', '#2a9d8f', '#e9c46a', '#577590', '#9b5de5', '#f28482', '#43aa8b', '#f8961e', '#4d908e', '#b56576'];
 const HAIR = ['#2b2118', '#5a3825', '#141414', '#8d5524', '#c9a227', '#6b6b6b'];
+const SLACK = ['lounge', 'phone', 'ball', 'nap'];
 const SKIN = ['#f1c9a5', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'];
 
 export class Npc {
@@ -32,6 +32,8 @@ export class Npc {
     this.steps = 0;
     this.head = { x: 1, y: 0 }; // direction of travel, used to point the car
     this.riding = false; // drives to City Hall; everything else is on foot
+    this.slack = SLACK[(this.seed >>> 12) % SLACK.length]; // what it does when it has nothing to do
+    this.lounging = false;
     this.reason = null; // why it is waiting at City Hall: 'approval' | 'question' | 'error'
   }
 
@@ -57,12 +59,9 @@ export class Npc {
         // keep the waiting spots in front of City Hall, never out in the intersection
         const off = Math.max(-0.8, Math.min(0.8, (k - (env.petitioners.size - 1) / 2) * 0.4));
         this.goTo({ x: env.palace.door.x + off, y: env.palace.door.y });
-      } else if (mode === 'work' || mode === 'sleep') {
-        this.goTo(this.home(lot));
-      } else {
-        this.path = [];
-      }
+      } else this.goTo(this.home(lot)); // everything else happens at home
     }
+    this.lounging = false;
 
     if (this.path.length) {
       const speed = mode === 'petition' ? 3.2 : mode === 'work' ? 1.8 : 1.1;
@@ -95,22 +94,8 @@ export class Npc {
     this.riding = false;
     if (mode === 'sleep' || mode === 'work') {
       this.hidden = true; // indoors: asleep, or at its desk
-    } else if ((mode === 'wander' || mode === 'rest') && now > this.pauseUntil) {
-      const r = rand01(this.seed + ++this.steps);
-      const r2 = rand01(this.seed + ++this.steps);
-      const reach = mode === 'wander' ? 5 : 1.5;
-      const home = this.home(lot);
-      const target = { x: home.x + (r - 0.5) * 2 * reach, y: home.y };
-      if (mode === 'wander' && r2 < 0.35) target.y += r2 < 0.17 ? PITCH : -PITCH; // detour to the next street over
-      target.x = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.x));
-      target.y = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.y));
-      // never stop where a road crosses: move the spot back in front of a lot
-      const m = (((target.x % PITCH) + PITCH) % PITCH);
-      if (m < 0.2) target.x += 0.2 - m;
-      else if (m > 1.8) target.x += m < 2.5 && target.x - (m - 1.8) > env.min + 1 ? 1.8 - m : 3.2 - m;
-      if (target.x > env.max) target.x -= 1.4;
-      this.goTo(target);
-      if (mode === 'rest') this.pauseUntil = now + 8000;
+    } else if (mode === 'wander' || mode === 'rest') {
+      this.lounging = true; // nothing to do: slack off by the door
     }
   }
 
@@ -127,10 +112,8 @@ export class Npc {
         return this.walking ? t('npc.rushing') : t('npc.working');
       case 'sleep':
         return this.hidden ? t('npc.sleeping') : t('npc.goingHome');
-      case 'wander':
-        return t('npc.walking');
       default:
-        return t('npc.resting');
+        return this.lounging ? t('npc.slack.' + this.slack) : t('npc.goingHome');
     }
   }
 }

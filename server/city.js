@@ -156,6 +156,8 @@ async function scanCity() {
       name,
       named,
       cwd: g.cwd,
+      folderGone: Boolean(g.cwd) && !fs.existsSync(g.cwd), // moved, deleted, or on another computer: tasks cannot be sent there
+      remote: g.sessions.some((s) => /^claude:ssh-/.test(s.group || '')), // a session that ran on another machine over SSH: its folder is over there
       sessionCount: own,
       bytes,
       firstSeen,

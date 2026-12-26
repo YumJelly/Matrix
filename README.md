@@ -100,9 +100,13 @@ To add a reader for another tool's log files, add a file in `server/providers/` 
 
 **Building names.** A building is named after its folder. If the folder name is machine-generated (for example `scratch-2026-10-24-ee7320`), the building is named after its latest conversation instead. Two folders with the same name get their parent folder appended. To choose a name yourself, click the building and press the pencil next to its name (Enter saves, Esc cancels, an empty name goes back to the automatic one); your names are kept in `~/.matrix/names.json`.
 
-**Demolishing.** When a project is finished, click its building and press **Demolish this building** (it asks once more before doing it). This only removes the building from the city: no conversation is deleted and nothing in the project changes. The lot stays empty and the other buildings stay where they are; the next new project is built on the empty lot. A demolished building comes back on its own when its project becomes active again, and you can rebuild it by hand from the City Hall panel. When you press demolish, a crew (bulldozer, crane, truck) drives from City Hall to the building, pulls it down to rubble and clears the lot.
+**Demolishing.** When a project is finished, click its building and press **Demolish this building** (it asks once more before doing it). This only removes the building from the city: no conversation is deleted and nothing in the project changes. The lot stays empty and the other buildings stay where they are; the next new project is built on the empty lot. A demolished building comes back on its own when its project becomes active again, and you can rebuild it by hand from the City Hall panel. When you press demolish, a crew (bulldozer, crane, truck) drives from City Hall to the building, takes it down floor by floor from the top, loads the rubble and drives back.
 
-**Looking inside.** Click a building: the top of its panel is a cutaway of the inside, one room per agent, with the subagents it sent out in smaller rooms on the same floor. Working agents sit typing at a desk, idle ones stand, resting ones sit, sleeping ones lie in bed. Click a room to open that conversation.
+**Looking inside.** Click a building: the top of its panel is a floor plan of the office inside. Every main agent has a private office. The subagents they sent out share the large open office below: those at work sit typing at their desks, the others sit at the meeting table and now and then change chairs. Click an office or a person to open that conversation.
+
+**When nobody is working.** A building where nobody works keeps its lights off. An agent with nothing to do slacks off at its own front door: in a deck chair with a drink, dozing, on its phone, or keeping a ball up.
+
+**The chiefs.** A row of faces at the top of the mayor's desk, one per connected platform, shows how many agents it has and how many are working. Click a face to use a picture of your own (it is shrunk in the browser and kept in this browser only; nothing is uploaded anywhere); the × in the corner brings the default back.
 
 **More work, more money, a better building.** The building comes from a score: total log size in MB plus half the number of sessions. Click a building to see the "wealth" its project has built up.
 
@@ -128,7 +132,7 @@ A project always gets the same building: colour, setbacks and roof are derived f
 
 | Since last activity | State | Behaviour |
 |---|---|---|
-| under 90 seconds | Working | Goes indoors to work. Click the building: the "Inside" cutaway at the top of the panel shows it typing at its desk |
+| under 90 seconds | Working | Goes indoors to work, and the building's lights are on. Click the building to look inside |
 | under 30 minutes | Idle | Strolls the nearby streets |
 | under 24 hours | Resting | Stays close to home |
 | over 24 hours | Asleep | Not on the street, but listed in the building panel |
@@ -182,6 +186,7 @@ Things to know first:
 - Matrix starts the agent with `claude -p`. **The permission mode is Claude Code's default; Matrix never loosens it.** Actions that need permission (editing files, running commands) go through the usual approval: with mayor approval enabled (below) the request arrives on the mayor's desk; without it the action is simply blocked, and the task card shows how many actions were blocked.
 - By default tasks can only be sent from the computer that runs Matrix. A device connected over the local network must first ask for control and be allowed on this computer (see "Let a device on your network take control" below).
 - The conversation view renders the Markdown in an agent's replies (headings, bold, lists, tables, code blocks, links).
+- A building whose folder is not on this computer cannot be given tasks, and its panel says why. The usual cases are a conversation that worked on another machine over SSH, or a temporary folder that has since been deleted.
 - A subagent cannot be given tasks directly; send the task to the agent that started it. Codex CLI and Gemini CLI residents can be watched but not given tasks yet.
 
 > This feature was run in demo mode and against the real `claude` command, but the command was not signed in on the development machine. What is verified is starting it, picking up the session and reporting the sign-in failure. A signed-in agent completing a task end to end is not verified yet.
@@ -218,8 +223,8 @@ A LAN device is view-only after it logs in. To let it act as well:
 2. On the computer that runs Matrix, a card appears on the mayor's desk with the device's IP and browser. Press "Allow" or "Deny". **Only this computer can make that decision**; a LAN device cannot allow itself or anyone else.
 3. Once allowed, the device can hand out tasks, stop tasks, rename, demolish and rebuild, and **approve or deny agents' permission requests**.
 
-- While any device has control, two small islands appear behind the city (top left and top right of the view), each joined to it by a bridge: an **airport** and a **station**. Commands from that device arrive there, with a label saying what kind of command it is: new tasks and stopping a task come by train, renaming, demolishing and approvals come by plane. Both islands disappear when control is taken back.
-- When a LAN device demolishes a building, the crew sets off from the airport after the plane has landed and drives over the bridge to pull the building down.
+- While any device has control, two small islands appear outside the city, each with a bridge that carries the street across: an **airport** and a **station**. With the map unturned they are behind the city (top left and top right of the view), and they turn with the map. Commands from that device arrive there, with a label saying what kind of command it is: new tasks and stopping a task come by train, renaming, demolishing and approvals come by plane. Both islands disappear when control is taken back.
+- When a LAN device demolishes a building, the crew sets off from the airport after the plane has landed and drives over the bridge to pull the building down, then drives back to the airport.
 - You can press "Take control back" on the mayor's desk at any time. Grants are kept in memory only: restarting Matrix withdraws them all, and devices must ask again.
 - Think before you allow: a device with control can approve agents editing files and running commands on your behalf. The connection is not encrypted, so someone able to eavesdrop on the same network could reuse that device's login. Do this only on a network you trust, for a device you trust.
 

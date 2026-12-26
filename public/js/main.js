@@ -147,6 +147,7 @@ async function pollCity() {
       state.cam.y = state.height / 2 - 16 * state.zoom;
     }
     updatePetitioners();
+    renderChiefs();
     renderJobs();
   } catch {
     $('stats').textContent = t('stats.offline');
@@ -183,6 +184,76 @@ function updatePetitioners() {
   petitioners = new Set(reasons.keys());
   for (const [key, npc] of npcMap) npc.reason = reasons.get(key) || null;
   state.pending = approvals.length;
+}
+
+// ---- Chiefs ----
+// Under the mayor there is one chief per platform. Each has a default face in the platform's colour;
+// the mayor can replace it with a picture, which is shrunk in the browser and kept in localStorage.
+const CHIEF_COLORS = { claude: '#d9825b', codex: '#2fa58a', gemini: '#4f8fe8', ingest: '#8a93a6' };
+let chiefsKey = null;
+let chiefsRev = 0;
+function chiefPicture(id) {
+  try {
+    const v = localStorage.getItem('matrix.chief.' + id);
+    return v && v.startsWith('data:image/jpeg;base64,') ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+async function setChiefPicture(id, file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const side = Math.min(bmp.width, bmp.height);
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 128, 128);
+    localStorage.setItem('matrix.chief.' + id, c.toDataURL('image/jpeg', 0.85));
+  } catch {
+    return; // not an image, or storage is full
+  }
+  chiefsRev++;
+  renderChiefs();
+}
+
+function renderChiefs() {
+  const count = (id, working) => agents.filter((a) => a.provider === id && (!working || a.status === 'working')).length;
+  const key = sources.map((s) => s.id + ':' + count(s.id, true) + ':' + count(s.id)).join('|') + '|' + chiefsRev;
+  if (key === chiefsKey) return;
+  chiefsKey = key;
+  $('chiefs').replaceChildren(
+    ...sources.map((s) => {
+      const picture = chiefPicture(s.id);
+      const input = el('input', { type: 'file', accept: 'image/*', hidden: '' });
+      input.addEventListener('change', () => input.files[0] && setChiefPicture(s.id, input.files[0]));
+      const face = el('button', { class: 'face', type: 'button', title: t('chiefs.upload', s.label), 'aria-label': t('chiefs.upload', s.label), onclick: () => input.click() });
+      face.style.background = CHIEF_COLORS[s.id] || '#8a93a6';
+      if (picture) face.append(el('img', { src: picture, alt: '' }));
+      else face.textContent = s.label.slice(0, 1).toUpperCase();
+      return el(
+        'div',
+        { class: 'chief' + (count(s.id, true) ? ' busy' : '') },
+        face,
+        input,
+        picture
+          ? el('button', {
+              class: 'reset',
+              type: 'button',
+              title: t('chiefs.reset'),
+              'aria-label': t('chiefs.reset'),
+              text: '×',
+              onclick: () => {
+                localStorage.removeItem('matrix.chief.' + s.id);
+                chiefsRev++;
+                renderChiefs();
+              },
+            })
+          : null,
+        el('b', { text: s.label }),
+        t('chiefs.count', count(s.id, true), count(s.id))
+      );
+    })
+  );
 }
 
 // ---- Remote control ----
@@ -223,6 +294,7 @@ function renderRemote() {
   button.textContent = t(remote.you.control === 'granted' ? 'remote.granted' : remote.you.control === 'pending' ? 'remote.pending' : 'remote.ask');
   const wrap = $('remote-wrap');
   wrap.hidden = !remote.devices.length;
+  $('remote-title').textContent = t('remote.title');
   const decide = (id, decision) =>
     postJson('/api/remote/decide', { id, decision })
       .catch(() => {})
@@ -445,7 +517,7 @@ function roomsOf(p) {
 
 function interiorView(p) {
   const canvas = el('canvas', { class: 'interior' });
-  canvas.style.height = interiorHeight(roomsOf(p)) + 'px';
+  canvas.style.height = interiorHeight(roomsOf(p), 0) + 'px';
   canvas.addEventListener('click', (e) => {
     const now = state.projects.find((x) => x.id === p.id);
     if (!now) return;
@@ -464,7 +536,7 @@ function drawInteriorView() {
   const p = state.projects.find((x) => x.id === interior.projectId);
   if (!p) return;
   const rooms = roomsOf(p);
-  const h = interiorHeight(rooms) + 'px';
+  const h = interiorHeight(rooms, interior.canvas.clientWidth) + 'px';
   if (interior.canvas.style.height !== h) interior.canvas.style.height = h;
   drawInterior(interior.canvas, rooms, state.time, state.night);
 }
@@ -623,7 +695,7 @@ function showProject(p) {
     el('div', {}, ...familyOrder(p.sessions).map((s) => sessionButton(p.id, s))),
     p.sessionCount > p.sessions.length ? el('div', { class: 'muted', text: t('project.more', p.sessions.length) }) : null,
     p.cwd ? el('h2', { style: 'margin-top:14px', text: t('send.newTitle') }) : null,
-    p.cwd ? composer(p.id, null) : null,
+    p.cwd ? (p.folderGone ? el('div', { class: 'notice', text: t(p.remote ? 'send.folderRemote' : 'send.folderGone') }) : composer(p.id, null)) : null,
     demolishZone(p)
   );
 }

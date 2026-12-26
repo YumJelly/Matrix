@@ -275,6 +275,13 @@ h3 { padding-right: 62px; }
   pointer-events: none;
 }
 
+#chiefs { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 12px; }
+.chief { position: relative; width: 58px; text-align: center; font-size: 11px; line-height: 1.25; color: var(--muted); }
+.chief .face { display: grid; place-items: center; width: 46px; height: 46px; margin: 0 auto 4px; padding: 0; border-radius: 50%; border: 2px solid var(--line); overflow: hidden; cursor: pointer; font-size: 19px; font-weight: 700; color: #fff; }
+.chief .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chief.busy .face { border-color: var(--ok); }
+.chief b { display: block; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chief .reset { position: absolute; top: -4px; right: 0; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 11px; line-height: 1; }
 canvas.interior { display: block; width: 100%; margin: 6px 0 4px; border-radius: 10px; cursor: pointer; }
 #remote-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 #remote-btn.granted { background: rgba(47, 191, 113, 0.3); border-color: var(--ok); cursor: default; }
