@@ -573,62 +573,90 @@ function flat(ctx, r, color, night) {
 const ROAD = '#454a54';
 const PAVE = '#b7b4ab';
 
-// The ground of both islands, drawn before anything that stands or drives on them
-function drawPortGround(ctx, ports, night) {
+// The ground of both islands and their bridges.
+// It is drawn in two passes around the city's own ground: whatever lies behind the city ('under') goes first, so the
+// city's tiles cover the foot of a bridge wall; whatever lies in front ('over') goes last, so it covers the city's edge.
+function drawPortGround(ctx, ports, night, pass) {
   const { vr, vp, m, ax0, ax1, ry0, ry1, runwayX, trackY } = ports;
   const dark = night > 0.35;
   const white = dark ? '#6f7480' : '#e9ebee';
   const yellow = dark ? '#6f6540' : '#ecc85a';
   const F = (x0, y0, x1, y1, color, n = night) => flat(ctx, vr(x0, y0, x1, y1), color, n);
+  const SW = 0.24; // the same sidewalk width as the city's streets, so the kerbs line up at the bridge
+  const lo = Math.min(vp(m, m).x, vp(m, m).y, vp(-m + 2, -m + 2).x, vp(-m + 2, -m + 2).y); // the city's far edge in the view
+  const side = (r) => (r.x1 - r.x0 > r.y1 - r.y0 ? 'L' : 'R'); // only the long sides of a bridge have walls
 
-  // Islands and bridges from the far one to the near one, so nearer walls never cover a farther top
   const air = vr(ax0, -4, ax1, 9);
   const rail = vr(-7, ry0, 12, ry1);
   const airBridge = vr(ax1, 2, m, 3);
   const railBridge = vr(2, ry1, 3, m);
-  const side = (b) => (b.x1 - b.x0 > b.y1 - b.y0 ? 'L' : 'R'); // only the long sides of a bridge have walls
-  [
-    [air, () => slab(ctx, air, '#7dbd5c', night)],
-    [rail, () => slab(ctx, rail, '#7dbd5c', night)],
-    [airBridge, () => slab(ctx, airBridge, ROAD, night, side(airBridge))],
-    [railBridge, () => slab(ctx, railBridge, ROAD, night, side(railBridge))],
-  ]
-    .sort((a, b) => a[0].x0 + a[0].y0 - (b[0].x0 + b[0].y0))
-    .forEach((s) => s[1]());
-
-  // Airport: apron, the street carried on from the bridge, runway
-  F(ax0 + 0.25, -3.75, ax1 - 0.25, 8.75, '#8a8f98');
-  F(ax1 - 1.4, 2, m + 0.26, 3, ROAD); // from the apron over the bridge and across the city's kerb
-  F(ax1 - 0.25, 2, m, 2.2, PAVE);
-  F(ax1 - 0.25, 2.8, m, 3, PAVE);
-  for (let x = ax1 - 1.2; x < m; x += 0.5) F(x, 2.48, x + 0.3, 2.52, yellow, null);
-  F(runwayX - 0.5, -3.6, runwayX + 0.5, 8.6, '#30343c');
-  for (let y = -2.5; y < 7.4; y += 0.7) F(runwayX - 0.035, y, runwayX + 0.035, y + 0.36, white, null);
-  for (const y of [-3.45, 7.95]) for (let k = 0; k < 6; k++) F(runwayX - 0.42 + k * 0.15, y, runwayX - 0.34 + k * 0.15, y + 0.5, white, null);
-  if (dark) {
-    ctx.fillStyle = '#ffe9a8';
-    for (let y = -3.6; y <= 8.6; y += 0.8) {
-      for (const x of [runwayX - 0.5, runwayX + 0.5]) {
-        const v = vp(x, y);
-        const p = P(v.x, v.y);
-        ctx.beginPath();
-        ctx.arc(p[0], p[1], 1.1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  // Station: forecourt, the street from the bridge, ballast, sleepers, rails, platform
-  F(0.4, trackY + 0.55, 8.6, ry1 - 0.25, '#cfc7b3');
-  F(2, ry1 - 0.7, 3, m + 0.26, ROAD);
-  F(2, ry1 - 0.25, 2.2, m, PAVE);
-  F(2.8, ry1 - 0.25, 3, m, PAVE);
-  for (let y = ry1 - 0.6; y < m; y += 0.5) F(2.48, y, 2.52, y + 0.3, yellow, null);
-  F(-7, trackY - 0.42, 12, trackY + 0.42, '#8d8778');
-  for (let x = -6.85; x < 12; x += 0.3) F(x, trackY - 0.3, x + 0.06, trackY + 0.3, '#5c4a3a');
-  for (const dy of [-0.2, 0.2]) F(-7, trackY + dy - 0.02, 12, trackY + dy + 0.02, '#d5d9de');
-  F(0.6, trackY + 0.5, 8.4, trackY + 0.95, '#b9b4a6');
-  F(0.6, trackY + 0.5, 8.4, trackY + 0.56, dark ? '#8a7a3a' : '#f2c94c', null);
+  const parts = [
+    [
+      air,
+      () => {
+        slab(ctx, air, '#7dbd5c', night);
+        // apron, the street leading to the bridge, runway
+        F(ax0 + 0.25, -3.75, ax1 - 0.25, 8.75, '#8a8f98');
+        F(ax1 - 1.4, 2 + SW, ax1, 3 - SW, ROAD);
+        F(ax1 - 0.25, 2, ax1, 2 + SW, PAVE);
+        F(ax1 - 0.25, 3 - SW, ax1, 3, PAVE);
+        for (let x = ax1 - 1.2; x < ax1 - 0.1; x += 0.5) F(x, 2.48, x + 0.3, 2.52, yellow, null);
+        F(runwayX - 0.5, -3.6, runwayX + 0.5, 8.6, '#30343c');
+        for (let y = -2.5; y < 7.4; y += 0.7) F(runwayX - 0.035, y, runwayX + 0.035, y + 0.36, white, null);
+        for (const y of [-3.45, 7.95]) for (let k = 0; k < 6; k++) F(runwayX - 0.42 + k * 0.15, y, runwayX - 0.34 + k * 0.15, y + 0.5, white, null);
+        if (dark) {
+          ctx.fillStyle = '#ffe9a8';
+          for (let y = -3.6; y <= 8.6; y += 0.8) {
+            for (const x of [runwayX - 0.5, runwayX + 0.5]) {
+              const v = vp(x, y);
+              const p = P(v.x, v.y);
+              ctx.beginPath();
+              ctx.arc(p[0], p[1], 1.1, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      },
+    ],
+    [
+      rail,
+      () => {
+        slab(ctx, rail, '#7dbd5c', night);
+        // forecourt, the street leading to the bridge, ballast, sleepers, rails, platform
+        F(0.4, trackY + 0.55, 8.6, ry1 - 0.25, '#cfc7b3');
+        F(2 + SW, ry1 - 0.7, 3 - SW, ry1, ROAD);
+        F(2, ry1 - 0.25, 2 + SW, ry1, PAVE);
+        F(3 - SW, ry1 - 0.25, 3, ry1, PAVE);
+        for (let y = ry1 - 0.6; y < ry1 - 0.1; y += 0.5) F(2.48, y, 2.52, y + 0.3, yellow, null);
+        F(-7, trackY - 0.42, 12, trackY + 0.42, '#8d8778');
+        for (let x = -6.85; x < 12; x += 0.3) F(x, trackY - 0.3, x + 0.06, trackY + 0.3, '#5c4a3a');
+        for (const dy of [-0.2, 0.2]) F(-7, trackY + dy - 0.02, 12, trackY + dy + 0.02, '#d5d9de');
+        F(0.6, trackY + 0.5, 8.4, trackY + 0.95, '#b9b4a6');
+        F(0.6, trackY + 0.5, 8.4, trackY + 0.56, dark ? '#8a7a3a' : '#f2c94c', null);
+      },
+    ],
+    [
+      airBridge,
+      () => {
+        // a street like the city's: a sidewalk on each side, the roadway between them, a centre line
+        slab(ctx, airBridge, PAVE, night, side(airBridge));
+        F(ax1, 2 + SW, m, 3 - SW, ROAD);
+        for (let x = ax1 + 0.1; x < m - 0.2; x += 0.5) F(x, 2.48, x + 0.3, 2.52, yellow, null);
+      },
+    ],
+    [
+      railBridge,
+      () => {
+        slab(ctx, railBridge, PAVE, night, side(railBridge));
+        F(2 + SW, ry1, 3 - SW, m, ROAD);
+        for (let y = ry1 + 0.1; y < m - 0.2; y += 0.5) F(2.48, y, 2.52, y + 0.3, yellow, null);
+      },
+    ],
+  ];
+  parts
+    .filter(([r]) => (r.x1 <= lo + 0.01 || r.y1 <= lo + 0.01) === (pass === 'under'))
+    .sort((p, q) => p[0].x0 + p[0].y0 - (q[0].x0 + q[0].y0))
+    .forEach((p) => p[1]());
 }
 
 const colsOf = (b, face) => Math.max(2, Math.round((face === 'L' ? b.x1 - b.x0 : b.y1 - b.y0) * 3));
@@ -1483,6 +1511,7 @@ export function render(ctx, state) {
   poly(ctx, [P(M, M), P(M, m), P(M, m, -16), P(M, M, -16)], shade('#55473a', night));
 
   const ports = state.airport ? portsOf(layout, rot) : null;
+  if (ports) drawPortGround(ctx, ports, night, 'under');
   const hall = V(layout.palace);
   const drawables = [];
   const dashes = [];
@@ -1566,7 +1595,7 @@ export function render(ctx, state) {
   ctx.strokeStyle = night > 0.35 ? 'rgba(236,200,90,0.3)' : 'rgba(236,200,90,0.85)';
   ctx.stroke();
 
-  if (ports) drawPortGround(ctx, ports, night);
+  if (ports) drawPortGround(ctx, ports, night, 'over');
 
   // Building shadows, cast on the ground to the north-east. Drawn in two layers so the edge is not too hard.
   ctx.fillStyle = `rgba(8,12,30,${0.15 - night * 0.07})`;
