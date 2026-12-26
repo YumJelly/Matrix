@@ -18,6 +18,7 @@ The screenshots use the sample data from `npm run demo`, not real projects.
 - Each **project** is a building. Depending on its size it is a shophouse, an apartment block, an office tower or a skyscraper, and together they form the skyline.
 - Each **agent** (one session of Claude Code, Codex CLI, Gemini CLI or any agent you connect) is a resident who lives by its real state: working, strolling, resting, going home to sleep at night.
 - **You are the mayor.** When an agent needs permission it walks to City Hall and waits; you approve or deny on screen.
+- **Residents with a problem come to you too**: an agent that asked you a question and is waiting (a yellow "?" above its head), or stopped on an error (a red "!"), walks to City Hall. Click City Hall to see who is waiting. Once you reply it goes back to work.
 - Click a building for the project, click a resident to see which agent it is and its full conversation.
 - **Hand out tasks from the city**: send a new Claude Code resident into a building, or continue a resident's conversation.
 - **Subagents** started by an agent are residents too: smaller figures near their parent's building.
@@ -224,6 +225,7 @@ public/                  The city (Canvas 2D, no image files, no build step)
 
 ## Not done yet
 
+- "Has a question for you" is worked out from the Claude Code log: the agent used its ask-the-user tool, or its last words end in a question mark. A question that does not end in one is not recognised. Codex CLI and Gemini CLI residents are not checked for this yet.
 - Codex CLI and Gemini CLI readers are unverified against real installations (neither tool is installed on the development machine), and tasks cannot be sent to them yet.
 - Sending a task has not been verified end to end with a signed-in `claude` command.
 - The mayor-approval hook has not been verified against a real permission request.

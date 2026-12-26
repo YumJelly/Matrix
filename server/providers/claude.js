@@ -33,9 +33,25 @@ function userText(entry) {
 }
 
 // sub: this is a subagent record, where every line is marked as sidechain
+// Does this assistant message leave the agent waiting on the user?
+// 'question': it asked something (AskUserQuestion, or its last words end in a question mark).
+// 'error': the turn ended in an API error. null: nothing is waiting.
+function attentionOf(e, blocks) {
+  if (e.isApiErrorMessage) return 'error';
+  const tools = blocks.filter((b) => b.type === 'tool_use');
+  if (tools.some((b) => b.name === 'AskUserQuestion')) return 'question';
+  if (tools.length) return null;
+  const text = blocks
+    .filter((b) => b.type === 'text' && typeof b.text === 'string')
+    .map((b) => b.text)
+    .join('\n')
+    .replace(/[\s*_`"'」』）)\]]+$/, '');
+  return /[?？]$/.test(text) ? 'question' : null;
+}
+
 async function readMeta(file, stat, sub = false) {
   const { head, tail } = await headTail(file, stat.size);
-  const meta = { cwd: null, firstPrompt: null, title: null, agentName: null, lastPrompt: null, model: null, entrypoint: null, activity: null };
+  const meta = { cwd: null, firstPrompt: null, title: null, agentName: null, lastPrompt: null, model: null, entrypoint: null, activity: null, attention: null };
   for (const e of head) {
     if (!meta.cwd && typeof e.cwd === 'string') meta.cwd = e.cwd;
     if (!meta.entrypoint && typeof e.entrypoint === 'string') meta.entrypoint = e.entrypoint;
@@ -56,8 +72,10 @@ async function readMeta(file, stat, sub = false) {
       const tool = blocks.filter((b) => b.type === 'tool_use').pop();
       if (tool) meta.activity = { kind: 'tool', name: tool.name, detail: toolSummary(tool.input) };
       else if (blocks.some((b) => b.type === 'text')) meta.activity = { kind: 'text' };
-    } else if (e.type === 'user' && !e.isMeta && (sub || !e.isSidechain) && userText(e)) {
-      meta.activity = { kind: 'user' };
+      if (!sub) meta.attention = attentionOf(e, blocks);
+    } else if (e.type === 'user' && !e.isMeta && (sub || !e.isSidechain)) {
+      meta.attention = null; // the user answered, or a tool result came back
+      if (userText(e)) meta.activity = { kind: 'user' };
     }
   }
   return meta;
@@ -131,6 +149,7 @@ async function scanDir(dirName) {
       model: meta.model || null,
       entrypoint: meta.entrypoint || null,
       activity: meta.activity || null,
+      attention: meta.attention || null,
       lastActive: f.stat.mtimeMs,
       firstSeen: f.stat.birthtimeMs || f.stat.mtimeMs,
       bytes: f.stat.size,

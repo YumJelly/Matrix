@@ -173,6 +173,7 @@ async function scanCity() {
         model: s.model || null,
         entrypoint: s.entrypoint || null,
         activity: s.activity || null,
+        attention: s.attention || null, // 'question' | 'error': the agent is waiting on the user
         lastActive: s.lastActive,
         status: statusOf(s.lastActive, now),
       })),

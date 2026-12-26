@@ -46,6 +46,7 @@ public/js/i18n.js     中英文字表
 - **交辦任務**（`server/dispatch.js`）只支援 Claude Code。新任務是 `claude -p`，接著講是 `claude -p --resume <id>`，prompt 走 stdin。刻意不傳任何權限相關的旗標：權限模式維持 Claude Code 的預設值，需要權限的動作靠審批 hook 送到市長辦公桌。不要加「略過權限」或自動允許的選項。正在工作的 session 不能交辦（避免兩個行程寫同一個紀錄檔）。只有本機（loopback）能交辦。
 - **子 agent** 的紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`（旁邊的 `.meta.json` 有 `agentType`、`description`）。只顯示 30 分鐘內有動靜的；session 的 `parent` 欄位是主 agent 的 key；不算進 session 數量；不能直接交辦。
 - **居民畫在人行道上**：`npc.pos` 仍然在道路中線（路線計算沒變），繪製時用 `render.js` 的 `walkPos()` 偏到路邊。車子的位置完全由時間算出來，沒有狀態。
+- **需要市長注意的居民**：session 的 `attention` 欄位是 `'question'`（用了 AskUserQuestion，或最後一則 assistant 文字以問號結尾）、`'error'`（`isApiErrorMessage`）或 `null`，由 `providers/claude.js` 的 `attentionOf()` 判斷，之後只要有 user 紀錄就清掉。前端 `updatePetitioners()` 把待審批、交辦失敗、error、question 的居民都送到市政府，原因放在 `npc.reason`。子 agent 不算。
 - **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
 - **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。
 - 程式碼裡有些名稱還叫 `palace`、`villa`、`hut`，那是早期的命名（總統府、別墅、小屋），介面上已經是市政府、摩天樓、店屋。

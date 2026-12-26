@@ -45,6 +45,7 @@ function scanCity() {
         entrypoint: null,
         activity: status === 'working' ? { kind: 'tool', name: TOOLS[seed % 5], detail: 'npm test' } : { kind: 'text' },
         lastActive: now - age,
+        attention: k === 0 && status === 'idle' ? (i % 3 === 1 ? 'error' : 'question') : null,
         status,
       });
     }
@@ -60,6 +61,7 @@ function scanCity() {
           agentName: type,
           model: 'claude-haiku-5-5',
           activity: { kind: 'tool', name: k ? 'Bash' : 'Grep', detail: k ? 'npm test' : 'sessions' },
+          attention: null,
           status: k ? 'working' : 'idle',
           lastActive: now - (k ? 3e3 : 2e5),
         });

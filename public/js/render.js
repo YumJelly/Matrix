@@ -643,9 +643,11 @@ function drawNpc(ctx, npc, state) {
   let bg = '#ffffff';
   let fg = '#22263a';
   if (npc.mode === 'petition') {
-    label = '!';
-    bg = '#e63946';
-    fg = '#ffffff';
+    // red "!" for an approval or an error, amber "?" for a question
+    const asking = npc.reason === 'question';
+    label = asking ? '?' : '!';
+    bg = asking ? '#ffb703' : '#e63946';
+    fg = asking ? '#22263a' : '#ffffff';
   } else if (npc.mode === 'work' && !npc.walking) {
     const a = npc.agent.activity;
     label = a && a.kind === 'tool' ? a.name.replace(/^mcp__.*__/, '') : '…';

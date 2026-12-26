@@ -30,6 +30,7 @@ export class Npc {
     this.hidden = false;
     this.agent = agent;
     this.steps = 0;
+    this.reason = null; // why it is waiting at City Hall: 'approval' | 'question' | 'error'
   }
 
   home(lot) {
@@ -109,7 +110,7 @@ export class Npc {
   statusText() {
     switch (this.mode) {
       case 'petition':
-        return t('npc.petition');
+        return t(this.reason === 'question' ? 'npc.asking' : this.reason === 'error' ? 'npc.trouble' : 'npc.petition');
       case 'work':
         return this.walking ? t('npc.rushing') : t('npc.working');
       case 'sleep':

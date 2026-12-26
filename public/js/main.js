@@ -148,12 +148,21 @@ function findAgent(sessionId) {
   return agents.find((a) => a.id === sessionId) || null;
 }
 
+// Why a resident is waiting at City Hall, strongest reason first:
+// a pending approval, a task from the mayor that failed, an error, or a question it asked.
 function updatePetitioners() {
-  petitioners = new Set();
+  const reasons = new Map();
+  const add = (key, reason) => {
+    if (key && npcMap.has(key) && !reasons.has(key)) reasons.set(key, reason);
+  };
   for (const a of approvals) {
     const agent = findAgent(a.sessionId);
-    if (agent && npcMap.has(agent.key)) petitioners.add(agent.key);
+    if (agent) add(agent.key, 'approval');
   }
+  for (const j of jobs) if (j.status === 'failed' && Date.now() - j.endedAt < 30 * 60 * 1000) add(j.sessionKey, 'error');
+  for (const a of agents) if (a.attention && !a.parent) add(a.key, a.attention);
+  petitioners = new Set(reasons.keys());
+  for (const [key, npc] of npcMap) npc.reason = reasons.get(key) || null;
   state.pending = approvals.length;
 }
 
@@ -207,6 +216,7 @@ async function pollJobs() {
   } catch {
     return;
   }
+  updatePetitioners();
   renderJobs();
 }
 
@@ -481,6 +491,7 @@ function showPalace() {
   state.selectedBuilding = '__palace__';
   state.selectedNpc = null;
   const working = agents.filter((a) => a.status === 'working');
+  const waiting = agents.filter((a) => petitioners.has(a.key));
   const active = sources.filter((s) => s.sessions > 0);
   openInspector(
     el('h3', { text: t('hall.name') }),
@@ -494,6 +505,8 @@ function showPalace() {
     ),
     el('h2', { style: 'margin-top:14px', text: t('hall.sources') }),
     el('div', { class: 'row' }, ...active.map((s) => el('span', { class: 'chip', text: t('hall.sourceCount', s.label, s.sessions) }))),
+    waiting.length ? el('h2', { style: 'margin-top:14px', text: t('hall.waiting') }) : null,
+    waiting.length ? el('div', {}, ...waiting.map((a) => sessionButton(a.projectId, a, (npcMap.get(a.key).reason === 'question' ? '？ ' : '！ ') + a.projectName + '｜'))) : null,
     el('h2', { style: 'margin-top:14px', text: t('hall.working') }),
     working.length
       ? el('div', {}, ...working.map((a) => sessionButton(a.projectId, a, a.projectName + '｜')))
@@ -543,6 +556,7 @@ async function showSession(projectId, s) {
       project ? el('button', { type: 'button', text: '← ' + project.name, onclick: () => showProject(project) }) : null
     ),
     act ? el('div', { class: 'muted', text: act }) : null,
+    npc && npc.reason && npc.reason !== 'approval' ? el('div', { class: 'notice ' + npc.reason, text: t('attention.' + npc.reason) }) : null,
     parentSession ? el('button', { class: 'session', type: 'button', onclick: () => showSession(projectId, parentSession) }, el('span', { class: 'title', text: t('sub.of', titleOf(parentSession)) })) : null,
     el('div', { id: 'chat' }, el('div', { class: 'muted', text: t('session.loading') })),
     composer(projectId, s)
