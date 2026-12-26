@@ -1,9 +1,9 @@
-// 城市配置：市政府在中央 (0,0)，專案依建立時間一圈一圈往外蓋。
-// 每塊地 2x2 格，地與地之間隔一格道路。
+// City layout: City Hall sits in the centre (0,0), and projects are built outward ring by ring in order of creation.
+// Each lot is 2x2 tiles, with one tile of road between lots.
 
-export const PITCH = 3; // 一塊地加一條路的寬度
-export const HW = 32; // 等角投影：半格寬
-export const HH = 16; // 等角投影：半格高
+export const PITCH = 3; // width of one lot plus one road
+export const HW = 32; // isometric projection: half tile width
+export const HH = 16; // isometric projection: half tile height
 
 export function iso(wx, wy) {
   return { x: (wx - wy) * HW, y: (wx + wy) * HH };
@@ -15,7 +15,7 @@ export function unIso(sx, sy) {
   return { x: (a + b) / 2, y: (b - a) / 2 };
 }
 
-// 由內而外的格位清單（不含中央）
+// List of slots from the inside out (excluding the centre)
 export function spiral(n) {
   const out = [];
   for (let r = 1; out.length < n; r++) {
@@ -25,22 +25,22 @@ export function spiral(n) {
         if (Math.max(Math.abs(i), Math.abs(j)) === r && !isPlaza(i, j)) ring.push([i, j]);
       }
     }
-    // 從南邊正前方開始，順時針排
+    // Start directly in front on the south side and go clockwise
     ring.sort((a, b) => angle(a) - angle(b));
     out.push(...ring);
   }
   return out.slice(0, n);
 }
 
-// 市政府正前方保留一條軸線不蓋房子，高樓才不會擋住它：
-// 緊鄰的三塊地鋪成廣場，再往外是草地。
+// An axis directly in front of City Hall is kept free of buildings so that towers do not hide it:
+// the three adjacent lots are paved as a plaza, with lawn beyond them.
 const PLAZA = [[1, 0], [0, 1], [1, 1]];
 function isPlaza(i, j) {
   return i >= 0 && j >= 0 && i + j >= 1 && Math.abs(i - j) <= 1;
 }
 
 function angle([i, j]) {
-  const a = Math.atan2(i - j, i + j); // 以畫面座標計算
+  const a = Math.atan2(i - j, i + j); // computed in screen coordinates
   return a < -Math.PI / 2 ? a + Math.PI * 2 : a;
 }
 
@@ -61,7 +61,7 @@ export function rand01(seed) {
 }
 
 export function buildLayout(projects) {
-  // 每個專案的地塊編號由伺服器固定下來，拆掉一棟不會讓其他建築搬家
+  // Each project's lot number is fixed by the server, so demolishing one does not make the other buildings move
   const slotOf = (p, k) => (Number.isInteger(p.slot) ? p.slot : k);
   const cells = spiral(projects.reduce((m, p, k) => Math.max(m, slotOf(p, k) + 1), 0));
   const lots = new Map();
@@ -74,7 +74,7 @@ export function buildLayout(projects) {
   });
   const extent = (ring + 1) * PITCH;
   const plaza = PLAZA.map(([i, j]) => makeLot('__plaza__', i, j));
-  // 地面範圍以市政府為中心對稱，旋轉後才會落在同樣的格子上
+  // The ground area is symmetric around City Hall, so it lands on the same tiles after rotation
   return { palace, plaza, lots, ring, min: -extent - 1, max: extent + PITCH - 1 };
 }
 
@@ -89,18 +89,18 @@ function makeLot(id, i, j) {
     y0: oy,
     x1: ox + 2,
     y1: oy + 2,
-    door: { x: ox + 1, y: oy + 2.5 }, // 門口在南側道路上
+    door: { x: ox + 1, y: oy + 2.5 }, // the door is on the road on the south side
     sortKey: ox + oy + 2,
   };
 }
 
-// 以市政府中心 (1,1) 為軸，把座標轉 k 個 90 度
+// Rotate coordinates by k quarter turns around the centre of City Hall (1,1)
 export function rotate(x, y, k) {
   for (let n = ((k % 4) + 4) % 4; n > 0; n--) [x, y] = [2 - y, x];
   return { x, y };
 }
 
-// 一塊地在旋轉後的畫面座標裡的位置
+// Position of a lot in rotated screen coordinates
 export function viewLot(lot, k) {
   if (!k) return lot;
   const a = rotate(lot.x0, lot.y0, k);
@@ -126,7 +126,7 @@ function nearestRoad(v) {
   return Math.round((v - 2.5) / PITCH) * PITCH + 2.5;
 }
 
-// 沿著道路走的路線。起點與終點都必須在道路上。
+// A route that follows the roads. Both the start and the end must be on a road.
 export function route(from, to) {
   const onRow = onRoadLine(from.y);
   const onCol = onRoadLine(from.x);

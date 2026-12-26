@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
-// Claude Code 的 PermissionRequest hook。
-// 當 agent 需要權限時，把請求送到 Matrix 伺服器，等市長在城市畫面上批准或駁回。
-// Matrix 沒開、逾時或出錯時，不輸出任何東西並以 0 結束，Claude Code 會照常顯示原本的權限對話框。
+// PermissionRequest hook for Claude Code.
+// When an agent needs permission, send the request to the Matrix server and wait for the mayor to approve or deny it on the city screen.
+// If Matrix is not running, times out or errors, print nothing and exit with 0; Claude Code then shows its usual permission dialog.
 
 const http = require('http');
 
 const PORT = Number(process.env.MATRIX_PORT) || 4317;
-const WAIT_MS = 9.5 * 60 * 1000; // 略短於 hook 的 600 秒上限
+const WAIT_MS = 9.5 * 60 * 1000; // slightly shorter than the hook's 600-second limit
 
 let raw = '';
 process.stdin.setEncoding('utf8');

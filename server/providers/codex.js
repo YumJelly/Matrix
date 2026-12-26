@@ -1,7 +1,7 @@
 'use strict';
-// OpenAI Codex CLI：~/.codex/sessions/<年>/<月>/<日>/rollout-<時間>-<uuid>.jsonl
-// 每行是 { timestamp, type, payload }。格式沒有官方規格，而且各版本不同，
-// 所以這裡對每個欄位都保守處理：讀不到就略過，不會讓整個掃描失敗。
+// OpenAI Codex CLI: ~/.codex/sessions/<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl
+// Each line is { timestamp, type, payload }. The format has no official spec and differs between versions,
+// so every field is handled conservatively here: anything unreadable is skipped rather than failing the whole scan.
 
 const path = require('path');
 const os = require('os');
@@ -28,12 +28,12 @@ function textOf(content) {
     .join('\n');
 }
 
-// Codex 會把環境資訊與指示當成 user 訊息塞進來，這些不是使用者說的話
+// Codex injects environment info and instructions as user messages; these are not things the user said
 function isInjected(text) {
   return /^\s*<(environment_context|user_instructions|system|permissions|turn_aborted)/.test(text);
 }
 
-// 把一行紀錄轉成 { role, text, tool }，不是對話就回傳 null
+// Convert one record line into { role, text, tool }; returns null if it is not conversation
 function toMessage(e) {
   const p = e && e.payload;
   if (!p || typeof p !== 'object') return null;
@@ -137,7 +137,7 @@ async function read(file) {
       continue;
     }
     const text = clip(m.text, MAX_TEXT);
-    // 新舊版本會把同一句話用兩種紀錄各寫一次，重複的略過
+    // Old and new versions write the same sentence once in each of two record types; skip the duplicates
     if (messages.slice(-3).some((x) => x.role === m.role && x.text === text)) continue;
     messages.push({ role: m.role, time: e.timestamp || null, text, tools: [] });
   }

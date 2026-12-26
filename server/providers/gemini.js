@@ -1,8 +1,8 @@
 'use strict';
-// Gemini CLI：~/.gemini/tmp/<專案代號>/chats/session-*.json
-// 每個 session 是一個 JSON 檔，裡面有 messages 陣列。
-// 專案代號可能是 ~/.gemini/projects.json 裡的名稱，也可能是專案路徑的 SHA-256。
-// 後者無法反推路徑，所以用其他 provider 已知的路徑去比對（見 resolveCwd）。
+// Gemini CLI: ~/.gemini/tmp/<project id>/chats/session-*.json
+// Each session is one JSON file containing a messages array.
+// The project id may be a name from ~/.gemini/projects.json, or the SHA-256 of the project path.
+// The latter cannot be reversed into a path, so it is matched against paths already known from other providers (see resolveCwd).
 
 const fs = require('fs');
 const path = require('path');
@@ -51,7 +51,7 @@ async function load(file, stat) {
   });
 }
 
-// projects.json 把專案路徑對應到代號：{ "projects": { "<路徑>": "<代號>" } }
+// projects.json maps project paths to ids: { "projects": { "<path>": "<id>" } }
 async function slotMap() {
   const map = new Map();
   try {
@@ -59,7 +59,7 @@ async function slotMap() {
     const projects = data && typeof data.projects === 'object' ? data.projects : data;
     for (const [cwd, slot] of Object.entries(projects || {})) if (typeof slot === 'string') map.set(slot, cwd);
   } catch {
-    // 沒有這個檔案也沒關係
+    // It is fine if this file does not exist
   }
   return map;
 }
@@ -101,7 +101,7 @@ async function scan() {
   return sessions;
 }
 
-// 代號是路徑雜湊時，拿其他 provider 已知的路徑算雜湊來比對
+// When the id is a path hash, hash the paths known from other providers and compare
 function resolveCwd(sessions, knownCwds) {
   const byHash = new Map();
   for (const cwd of knownCwds) byHash.set(crypto.createHash('sha256').update(cwd).digest('hex'), cwd);

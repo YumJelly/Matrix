@@ -1,8 +1,8 @@
 'use strict';
-// Matrix 本機伺服器：提供城市資料、對話內容與審批佇列。
-// 預設只綁定 127.0.0.1。設定 MATRIX_LAN=1 才會開放給區域網路，
-// 這時其他裝置要先輸入密碼，而且只能看，不能審批、改名或拆除。
-// 只會綁定私有網段的位址（192.168.x.x 等），不綁 0.0.0.0，免得電腦同時有公開 IP 時被外面連到。
+// Matrix local server: serves the city data, conversation contents and the approval queue.
+// Binds to 127.0.0.1 only by default. Set MATRIX_LAN=1 to open it to the local network;
+// other devices then have to enter a password first, and can only watch: no approving, renaming or demolishing.
+// Binds only to private-range addresses (192.168.x.x etc.), never 0.0.0.0, so it is not reachable from outside when the computer also has a public IP.
 
 const http = require('http');
 const fs = require('fs');
@@ -12,12 +12,13 @@ const os = require('os');
 
 const DEMO = process.env.MATRIX_DEMO === '1';
 const source = DEMO ? require('./demo') : require('./city');
+const dispatch = require('./dispatch');
 const PORT = Number(process.env.MATRIX_PORT) || 4317;
 const LAN = process.env.MATRIX_LAN === '1';
-// 區域網路模式的密碼：可用 MATRIX_PASSWORD 指定，否則每次啟動隨機產生
+// LAN mode password: set it with MATRIX_PASSWORD, otherwise a random one is generated on every start
 const PASSWORD = LAN ? process.env.MATRIX_PASSWORD || crypto.randomBytes(9).toString('base64url') : null;
 const SESSION_MS = 12 * 60 * 60 * 1000;
-// 「記住這台裝置」的 cookie 效期。瀏覽器最多只接受約 400 天，所以每次開啟頁面時會續期。
+// Lifetime of the "remember this device" cookie. Browsers accept about 400 days at most, so it is renewed every time the page is opened.
 const DEVICE_MAX_AGE = 400 * 24 * 60 * 60;
 const DEVICES_FILE = path.join(require('./util').HOME, 'devices.json');
 const MAX_FAILS = 5;
@@ -35,8 +36,8 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
-// ---- 審批佇列 ----
-// hook 腳本送進來的請求會掛在這裡，直到市長在畫面上按下批准或駁回。
+// ---- Approval queue ----
+// Requests sent in by the hook script wait here until the mayor approves or denies them on screen.
 const approvals = new Map(); // id -> { info, finish }
 
 function listApprovals() {
@@ -79,7 +80,7 @@ function resolveApproval(id, result) {
   return true;
 }
 
-// ---- HTTP 工具 ----
+// ---- HTTP helpers ----
 function sendJson(res, status, body) {
   const data = JSON.stringify(body);
   res.writeHead(status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
@@ -108,7 +109,7 @@ function readJson(req) {
   });
 }
 
-// 擋掉來自其他網站的請求（DNS rebinding、跨站表單）
+// Block requests coming from other websites (DNS rebinding, cross-site forms)
 function isLocalRequest(req) {
   const host = String(req.headers.host || '');
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return false;
@@ -118,13 +119,13 @@ function isLocalRequest(req) {
   return true;
 }
 
-// ---- 區域網路模式 ----
+// ---- LAN mode ----
 function isLoopback(req) {
   const a = req.socket.remoteAddress || '';
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
-// 這台電腦在私有網段（10.x、172.16–31.x、192.168.x）的位址；公開 IP 與 169.254 不算
+// This computer's addresses in private ranges (10.x, 172.16–31.x, 192.168.x); public IPs and 169.254 do not count
 function findLanAddresses() {
   const isPrivate = (a) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a);
   const out = [];
@@ -135,7 +136,7 @@ function findLanAddresses() {
 }
 const LAN_ADDRESSES = LAN ? findLanAddresses() : [];
 
-// 遠端請求的 Host 必須是這台電腦自己的 IP（擋 DNS rebinding），Origin 要和 Host 一致
+// The Host of a remote request must be this computer's own IP (blocks DNS rebinding), and Origin must match Host
 function isValidLanRequest(req) {
   const host = String(req.headers.host || '');
   const m = host.match(/^(\d+\.\d+\.\d+\.\d+)(:\d+)?$/);
@@ -146,10 +147,10 @@ function isValidLanRequest(req) {
   return true;
 }
 
-const sessions = new Map(); // token -> 到期時間
+const sessions = new Map(); // token -> expiry time
 const fails = new Map(); // ip -> { count, last, until }
 
-// 記住的裝置：只存 token 的雜湊，重啟伺服器或換密碼後仍然有效。刪掉 devices.json 並重啟就全部作廢。
+// Remembered devices: only the hash of the token is stored, and it stays valid after a server restart or a password change. Delete devices.json and restart to revoke them all.
 let devices = [];
 try {
   const data = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8'));
@@ -229,7 +230,7 @@ button{background:#f2b632;color:#141a2b;border:0;font-weight:600}label{display:f
 const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value,remember:document.getElementById('r').checked})});
 if(r.ok)location.reload();else document.getElementById('m').textContent=r.status===429?'嘗試太多次，請稍後再試。Too many attempts.':'密碼錯誤。Wrong password.';};</script></body></html>`;
 
-// 回傳 true 表示請求已經處理完（拒絕、登入或顯示登入頁）
+// Returns true when the request has been fully handled (rejected, logged in, or shown the login page)
 async function gateRemote(req, res, p) {
   if (!LAN || !isValidLanRequest(req)) {
     sendJson(res, 403, { error: 'forbidden' });
@@ -240,7 +241,7 @@ async function gateRemote(req, res, p) {
     return true;
   }
   const device = deviceToken(req);
-  // 記住的裝置每次開啟頁面時續期 cookie
+  // Remembered devices get their cookie renewed every time the page is opened
   if (device && req.method === 'GET' && p === '/') res.setHeader('Set-Cookie', deviceCookie(device));
   if (!device && !hasSession(req)) {
     if (req.method === 'GET' && !p.startsWith('/api/')) {
@@ -249,7 +250,7 @@ async function gateRemote(req, res, p) {
     } else sendJson(res, 401, { error: 'login required' });
     return true;
   }
-  // 遠端裝置唯讀：審批、改名、拆除、接入都只能在這台電腦上做
+  // Remote devices are read-only: approving, renaming, demolishing and ingesting can only be done on this computer
   if (req.method !== 'GET') {
     sendJson(res, 403, { error: 'read only' });
     return true;
@@ -297,7 +298,7 @@ async function handle(req, res) {
     return sendJson(res, 200, { approvals: listApprovals() });
   }
 
-  // hook 腳本呼叫：回應會一直等到市長做出決定
+  // Called by the hook script: the response waits until the mayor makes a decision
   if (req.method === 'POST' && p === '/api/hook/permission') {
     const payload = await readJson(req);
     const id = addApproval(payload, (result) => {
@@ -309,21 +310,40 @@ async function handle(req, res) {
     return;
   }
 
-  // 幫建築改名（空字串代表恢復自動名稱）
+  // Tasks handed out by the mayor
+  if (req.method === 'GET' && p === '/api/jobs') {
+    return sendJson(res, 200, { jobs: dispatch.list() });
+  }
+
+  // Hand out a task: with a sessionKey it continues that session, without one it starts a new one in that building
+  if (req.method === 'POST' && p === '/api/agent/send') {
+    const body = await readJson(req);
+    const target = await source.target(String(body.projectId || ''), body.sessionKey ? String(body.sessionKey) : null);
+    const result = dispatch.start(target, body.prompt, DEMO);
+    return result.error ? sendJson(res, 400, { error: result.error }) : sendJson(res, 200, { ok: true, job: result.job });
+  }
+
+  const stopMatch = req.method === 'POST' && p.match(/^\/api\/jobs\/([\w-]+)\/stop$/);
+  if (stopMatch) {
+    const ok = dispatch.stop(stopMatch[1]);
+    return sendJson(res, ok ? 200 : 404, { ok });
+  }
+
+  // Rename a building (an empty string restores the automatic name)
   if (req.method === 'POST' && p === '/api/project/name') {
     const body = await readJson(req);
     const ok = source.rename(String(body.id || ''), body.name);
     return sendJson(res, ok ? 200 : 400, { ok });
   }
 
-  // 拆除（archived: true）或重建（false）一棟建築
+  // Demolish (archived: true) or rebuild (false) a building
   if (req.method === 'POST' && p === '/api/project/archive') {
     const body = await readJson(req);
     const ok = source.archive(String(body.id || ''), body.archived === true);
     return sendJson(res, ok ? 200 : 400, { ok });
   }
 
-  // 通用接入：任何平台的 agent 都能把事件送進來
+  // Generic ingest: an agent on any platform can send events in
   if (req.method === 'POST' && p === '/api/ingest') {
     const error = await source.ingest(await readJson(req));
     return error ? sendJson(res, 400, { error }) : sendJson(res, 200, { ok: true });
@@ -346,6 +366,14 @@ function onRequest(req, res) {
   handle(req, res).catch((err) => {
     if (!res.headersSent) sendJson(res, 500, { error: String(err && err.message) });
     else res.end();
+  });
+}
+
+// When the server exits, stop the agents it started as well
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    dispatch.stopAll();
+    process.exit(0);
   });
 }
 

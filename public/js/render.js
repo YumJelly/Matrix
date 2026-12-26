@@ -1,4 +1,4 @@
-// 畫面繪製：等角視角的城市、建築與居民。全部用 Canvas 2D 畫，不需要任何圖檔。
+// Rendering: the isometric city, buildings and residents. Everything is drawn with Canvas 2D; no image files are needed.
 
 import { iso, hash, rand01, rotate, viewLot, PITCH } from './city.js';
 import { t } from './i18n.js';
@@ -15,7 +15,7 @@ function hexOf(c) {
   return '#' + c.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
 }
 
-// 依夜晚程度把顏色往深藍壓暗
+// Darken a colour toward deep blue according to how far into night it is
 function shade(hex, night, k = 0.62) {
   const key = hex + Math.round(night * 20) + '_' + k;
   let v = shadeCache.get(key);
@@ -67,26 +67,44 @@ function poly(ctx, pts, fill, stroke) {
   }
 }
 
-// 立方體。高的牆面由上到下稍微變暗，看起來比較有體積。
+// A box. Tall wall faces darken slightly from top to bottom, which gives them more volume.
 function box(ctx, b, z0, z1, color, night) {
   const { x0, y0, x1, y1 } = b;
   const L = [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)];
   const R = [P(x1, y1, z0), P(x1, y0, z0), P(x1, y0, z1), P(x1, y1, z1)];
-  poly(ctx, L, shade(darker(color, 0.88), night));
-  poly(ctx, R, shade(darker(color, 0.66), night));
-  if (z1 - z0 > 40) {
+  poly(ctx, L, shade(darker(color, 0.9), night));
+  poly(ctx, R, shade(darker(color, 0.62), night));
+  const tall = z1 - z0 > 14;
+  if (tall) {
+    // The top edge of the wall catches a little sky reflection; it gets darker toward the ground
     const top = Math.min(L[3][1], R[2][1]);
     const bottom = L[1][1];
     const g = ctx.createLinearGradient(0, top, 0, bottom);
-    g.addColorStop(0, 'rgba(8,12,30,0)');
-    g.addColorStop(1, 'rgba(8,12,30,0.28)');
+    g.addColorStop(0, `rgba(255,255,255,${0.07 * (1 - night)})`);
+    g.addColorStop(0.45, 'rgba(8,12,30,0.05)');
+    g.addColorStop(1, 'rgba(8,12,30,0.36)');
     ctx.fillStyle = g;
     ctx.beginPath();
     trace(ctx, L);
     trace(ctx, R);
     ctx.fill();
   }
-  poly(ctx, [P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1)], shade(color, night));
+  poly(ctx, [P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1)], shade(lighter(color, 0.05), night));
+  if (tall) {
+    // Dark line at the corner and a lit bright line along the roof edge
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(8,12,30,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(L[1][0], L[1][1]);
+    ctx.lineTo(L[2][0], L[2][1]);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${0.38 - night * 0.3})`;
+    ctx.beginPath();
+    ctx.moveTo(L[3][0], L[3][1]);
+    ctx.lineTo(L[2][0], L[2][1]);
+    ctx.lineTo(R[2][0], R[2][1]);
+    ctx.stroke();
+  }
 }
 
 function pyramid(ctx, b, z, rise, color, night) {
@@ -98,8 +116,8 @@ function pyramid(ctx, b, z, rise, color, night) {
   return A;
 }
 
-// 一整面的窗戶。style 'glass' 是玻璃帷幕（幾乎滿版，白天有斜向的天空反光），
-// 'punched' 是一格一格的開窗（公寓、店屋）。同色的窗戶合併成一次填色。
+// A whole face of windows. style 'glass' is a curtain wall (almost full coverage, with diagonal sky reflections by day),
+// 'punched' is individual window openings (apartments, shophouses). Windows of the same colour are merged into one fill.
 function facade(ctx, b, face, z0, z1, o, state) {
   const { night } = state;
   const rows = Math.max(1, Math.round((z1 - z0) / o.floorH));
@@ -109,7 +127,7 @@ function facade(ctx, b, face, z0, z1, o, state) {
   const za = glass ? 0.14 : 0.3;
   const zb = glass ? 0.9 : 0.8;
   const at = (u, z) => (face === 'L' ? P(b.x0 + (b.x1 - b.x0) * u, b.y1, z) : P(b.x1, b.y1 - (b.y1 - b.y0) * u, z));
-  const side = (((face === 'L' ? 0 : 1) + (state.rot || 0)) % 4) * 977; // 轉到不同面時窗戶的亮法也不同
+  const side = (((face === 'L' ? 0 : 1) + (state.rot || 0)) % 4) * 977; // the windows also light up differently when a different face is turned toward the viewer
   const dark = night > 0.35;
   const buckets = new Map();
   for (let r = 0; r < rows; r++) {
@@ -119,9 +137,9 @@ function facade(ctx, b, face, z0, z1, o, state) {
       let key;
       if (dark) key = on ? (rand01(o.seed + idx * 7) < o.cool ? 'cool' : 'warm') : 'off';
       else if (glass) {
-        // 斜向掃過立面的天空反光
-        const v = (c + r * 0.55 + (face === 'L' ? 0 : 2.5) + (o.seed % 5)) % 9;
-        key = v < 1.1 ? 'glint' : v < 2.4 ? 'bright' : 'pane';
+        // Clouds and neighbouring buildings reflected in the glass: patches of light and dark
+        const v = rand01(o.seed + Math.floor(c / 2) * 131 + Math.floor((r + (face === 'L' ? 0 : 3)) / 3) * 71 + side);
+        key = v < 0.14 ? 'glint' : v < 0.42 ? 'bright' : 'pane';
       } else key = on ? 'bright' : 'pane';
       const quad = [
         at((c + mu) / o.cols, z0 + (r + za) * fh),
@@ -147,6 +165,19 @@ function facade(ctx, b, face, z0, z1, o, state) {
     ctx.beginPath();
     for (const q of list) trace(ctx, q);
     ctx.fillStyle = colors[key];
+    ctx.fill();
+  }
+  if (glass && !dark) {
+    // The whole glass face from top to bottom: bright sky reflected above, the street reflected below
+    const a = at(0, z1);
+    const d = at(0, z0);
+    const g = ctx.createLinearGradient(0, a[1], 0, d[1]);
+    g.addColorStop(0, 'rgba(214,236,255,0.30)');
+    g.addColorStop(0.5, 'rgba(214,236,255,0.04)');
+    g.addColorStop(1, 'rgba(10,16,36,0.30)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    trace(ctx, [at(0, z0), at(1, z0), at(1, z1), at(0, z1)]);
     ctx.fill();
   }
   if (o.balcony) {
@@ -177,7 +208,7 @@ const STONE = ['#d9d4c7', '#cfd3d8', '#e0d6c4', '#c9cdd2', '#d6c7b8'];
 const PASTEL = ['#e9c9a8', '#d8b4a0', '#c7d3c0', '#e3d2a7', '#b8c9d9', '#d9b8c4'];
 const AWNING = ['#c0392b', '#2a7f62', '#d68910', '#2e6f95', '#8e44ad'];
 
-// 建築的造型完全由專案資料決定，同一個專案每次看到的樓都一樣
+// The look of a building is decided entirely by the project data, so the same project always shows the same tower
 const specCache = new Map();
 function specOf(p) {
   const score = p.bytes / 1048576 + p.sessionCount * 0.5;
@@ -255,12 +286,12 @@ function drawShop(ctx, lot, s, win, state) {
   const b = inset(lot, 0.42);
   const h = s.height;
   box(ctx, b, 0, h, s.wall, night);
-  // 一樓店面
+  // Ground-floor shopfront
   const front = (u, z) => P(b.x0 + (b.x1 - b.x0) * u, b.y1, z);
   poly(ctx, [front(0.08, 1), front(0.92, 1), front(0.92, 9), front(0.08, 9)], night > 0.35 ? '#ffe2a3' : shade('#bfe0ee', night));
   facade(ctx, b, 'L', 12, h - 1, { ...win, style: 'punched', cols: 3, floorH: 12, glass: '#8fb8cc', wall: s.wall }, state);
   facade(ctx, b, 'R', 1, h - 1, { ...win, style: 'punched', cols: 2, floorH: 12, glass: '#8fb8cc', wall: s.wall }, state);
-  // 遮雨棚
+  // Awning
   poly(
     ctx,
     [front(0, 12), front(1, 12), P(b.x1, b.y1 + 0.2, 8), P(b.x0, b.y1 + 0.2, 8)],
@@ -280,7 +311,7 @@ function drawApartment(ctx, lot, s, win, state) {
   facade(ctx, b, 'L', 2, h - 1, { ...o, cols: 5 }, state);
   facade(ctx, b, 'R', 2, h - 1, { ...o, cols: 5 }, state);
   box(ctx, grow(b, 0.03), h, h + 3, darker(s.wall, 0.8), night);
-  // 樓梯間與水塔
+  // Stairwell and water tower
   box(ctx, { x0: b.x0 + 0.1, y0: b.y0 + 0.1, x1: b.x0 + 0.6, y1: b.y0 + 0.55 }, h + 3, h + 12, darker(s.wall, 0.9), night);
   box(ctx, { x0: b.x1 - 0.5, y0: b.y0 + 0.2, x1: b.x1 - 0.2, y1: b.y0 + 0.5 }, h + 6, h + 15, '#7c8794', night);
   return b;
@@ -291,7 +322,7 @@ function drawTower(ctx, lot, s, win, state) {
   const podium = inset(lot, s.landmark ? 0.06 : 0.12);
   const ph = s.landmark ? 16 : 12;
   box(ctx, podium, 0, ph, '#8b93a1', night);
-  // 大廳玻璃
+  // Lobby glass
   const lobby = night > 0.35 ? '#ffe7b0' : shade('#cfe6f2', night);
   poly(
     ctx,
@@ -318,7 +349,7 @@ function drawTower(ctx, lot, s, win, state) {
   }
 
   if (s.landmark) {
-    // 夜晚發光的塔冠
+    // Tower crown that glows at night
     const glow = night > 0.35 ? '#8ff3ff' : lighter(s.glass, 0.45);
     box(ctx, b, z, z + 5, glow, night > 0.35 ? 0 : night);
     const cap = inset(lot, 0.6);
@@ -338,7 +369,7 @@ function drawTower(ctx, lot, s, win, state) {
     if (s.crown === 'antenna') mast(ctx, P(b.x0 + 0.37, b.y0 + 0.35, z + 11), 20, state);
     else beacon(ctx, P(b.x0 + 0.37, b.y0 + 0.35, z + 11), state);
   }
-  // 工作中的大樓：頂端有一圈脈動的光
+  // A building at work: a pulsing ring of light at the top
   if (win.working && night > 0.35) {
     ctx.globalAlpha = 0.18 + 0.12 * Math.sin(time / 300);
     box(ctx, b, z - 4, z, '#52e08a', 0);
@@ -347,7 +378,7 @@ function drawTower(ctx, lot, s, win, state) {
   return podium;
 }
 
-// 回傳 { b: 佔地, top: 最高點 } 供標籤與點擊判定使用
+// Returns { b: footprint, top: highest point } for labels and hit testing
 function drawBuilding(ctx, lot, project, state) {
   const s = specOf(project);
   const working = project.workingCount > 0;
@@ -367,7 +398,7 @@ const PALACE_TOP = 118;
 
 function drawPalace(ctx, lot, state) {
   const { time } = state;
-  const night = state.night * 0.4; // 夜晚有打燈，不會像其他建築一樣暗下去
+  const night = state.night * 0.4; // it is floodlit at night, so it does not go dark like the other buildings
   const base = inset(lot, -0.12);
   box(ctx, base, 0, 4, '#cfc9ba', night);
   box(ctx, inset(lot, -0.04), 4, 8, '#ddd8ca', night);
@@ -375,7 +406,7 @@ function drawPalace(ctx, lot, state) {
   box(ctx, b, 8, 54, '#f5f1e6', night);
   facade(ctx, b, 'L', 16, 46, { style: 'punched', cols: 5, floorH: 15, glass: '#8fb4c8', wall: '#f5f1e6', seed: 7, lit: 0.85, cool: 0, tick: 0 }, state);
   facade(ctx, b, 'R', 16, 46, { style: 'punched', cols: 5, floorH: 15, glass: '#8fb4c8', wall: '#f5f1e6', seed: 7, lit: 0.85, cool: 0, tick: 0 }, state);
-  // 柱廊
+  // Colonnade
   ctx.lineWidth = 2.6;
   ctx.strokeStyle = shade('#ffffff', night, 0.5);
   ctx.beginPath();
@@ -391,7 +422,7 @@ function drawPalace(ctx, lot, state) {
   }
   ctx.stroke();
   box(ctx, inset(lot, 0.05), 54, 60, '#e6dfcd', night);
-  // 鼓座與圓頂
+  // Drum and dome
   const drum = inset(lot, 0.62);
   box(ctx, drum, 60, 70, '#efe9da', night);
   const c = P(lot.x0 + 1, lot.y0 + 1, 70);
@@ -411,7 +442,7 @@ function drawPalace(ctx, lot, state) {
   ctx.beginPath();
   ctx.ellipse(c[0] + 11, c[1] - 6, 6, 16, -0.25, 0, Math.PI * 2);
   ctx.fill();
-  // 旗子
+  // Flag
   const topY = c[1] - 27;
   ctx.strokeStyle = shade('#8a8578', night);
   ctx.lineWidth = 1.5;
@@ -425,21 +456,129 @@ function drawPalace(ctx, lot, state) {
 }
 
 function drawTree(ctx, tx, ty, seed, night) {
-  const p = P(tx + 0.5, ty + 0.5);
-  const s = 0.8 + rand01(seed) * 0.5;
-  ctx.fillStyle = 'rgba(8,12,30,0.16)';
+  const p = P(tx + 0.3 + rand01(seed + 3) * 0.4, ty + 0.3 + rand01(seed + 4) * 0.4);
+  const s = 0.8 + rand01(seed) * 0.55;
+  ctx.fillStyle = `rgba(8,12,30,${0.22 - night * 0.1})`;
   ctx.beginPath();
-  ctx.ellipse(p[0] + 5 * s, p[1], 8 * s, 3.5 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(p[0] + 7 * s, p[1] - 1, 10 * s, 4 * s, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = shade('#6b4a2f', night);
-  ctx.fillRect(p[0] - 1.5, p[1] - 9 * s, 3, 9 * s);
-  ctx.fillStyle = shade(seed % 2 ? '#3f8a4c' : '#4f9d55', night);
+  ctx.fillStyle = shade('#5a3f2a', night);
+  ctx.fillRect(p[0] - 1.3, p[1] - 9 * s, 2.6, 9 * s);
+  const disc = (dx, dy, r, color) => {
+    ctx.fillStyle = shade(color, night);
+    ctx.beginPath();
+    ctx.arc(p[0] + dx * s, p[1] + dy * s, r * s, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  if (seed % 5 === 0) {
+    // Conifer: three tiers of crown tapering upward, the right half in shade
+    for (let k = 0; k < 3; k++) {
+      const y = p[1] - (7 + k * 7) * s;
+      const w = (8 - k * 2) * s;
+      poly(ctx, [[p[0] - w, y], [p[0], y - 12 * s], [p[0], y]], shade('#3f7d4a', night));
+      poly(ctx, [[p[0], y], [p[0], y - 12 * s], [p[0] + w, y]], shade('#2c5f38', night));
+    }
+    return;
+  }
+  const hue = seed % 3;
+  const base = ['#2f6b3c', '#356f33', '#3a6e45'][hue];
+  const mid = ['#3f8a4c', '#4b8f3f', '#4a8d58'][hue];
+  const lit = ['#63b068', '#74b45a', '#6fb47c'][hue];
+  disc(2.5, -12, 7.5, base); // the shaded side
+  disc(-3, -12.5, 7, base);
+  disc(0, -15.5, 8, mid);
+  disc(-3.5, -17, 5, mid);
+  disc(-2.5, -19, 3.6, lit); // the lit side
+  disc(-5.5, -14.5, 2.4, lit);
+}
+
+const m3 = (v) => ((v % PITCH) + PITCH) % PITCH;
+const WALK = 0.41;
+
+// Residents walk on the sidewalk at the roadside, not down the middle of the roadway. They cut diagonally across the corner when turning.
+function walkPos(pos) {
+  const dRow = Math.abs(m3(pos.y) - 2.5);
+  const dCol = Math.abs(m3(pos.x) - 2.5);
+  const w = Math.max(0, Math.min(1, 1 - dRow / 0.5));
+  return { x: pos.x - (dCol < 0.5 ? WALK * (1 - w) : 0), y: pos.y - WALK * w };
+}
+
+const CAR_COLORS = ['#c8ccd2', '#2f3440', '#b23a3a', '#2f5f9e', '#e3e0d6', '#55606e', '#d2a23a', '#3d7a5a'];
+
+// Cars on the road: their position is decided entirely by time, so no state is kept. They drive on the right, and there are fewer at night.
+function carsOf(layout, time, night) {
+  const out = [];
+  const length = layout.max - layout.min + 1;
+  let k = 0;
+  for (let c = layout.min; c <= layout.max; c += PITCH, k++) {
+    for (let axis = 0; axis < 2; axis++) {
+      const n = night > 0.6 ? 1 : 2;
+      for (let i = 0; i < n; i++) {
+        const seed = k * 97 + axis * 31 + i * 13 + 5;
+        const dir = (k + i + axis) % 2 ? 1 : -1;
+        const speed = 1.1 + rand01(seed) * 1.3;
+        const u = ((time / 1000) * speed + rand01(seed + 1) * length) % length;
+        const along = dir > 0 ? layout.min + u : layout.max + 1 - u;
+        const across = c + 0.5 + dir * 0.17 * (axis ? -1 : 1);
+        if (along < layout.min + 0.4 || along > layout.max + 0.6) continue;
+        out.push({ x: axis ? across : along, y: axis ? along : across, axis, dir, color: CAR_COLORS[seed % CAR_COLORS.length] });
+      }
+    }
+  }
+  return out;
+}
+
+function drawCar(ctx, car, night) {
+  const { x, y, axis, dir } = car;
+  const b = axis ? { x0: x - 0.1, x1: x + 0.1, y0: y - 0.26, y1: y + 0.26 } : { x0: x - 0.26, x1: x + 0.26, y0: y - 0.1, y1: y + 0.1 };
+  const c = P(x, y);
+  ctx.fillStyle = 'rgba(8,12,30,0.28)';
   ctx.beginPath();
-  ctx.arc(p[0], p[1] - 14 * s, 8 * s, 0, Math.PI * 2);
+  ctx.ellipse(c[0], c[1], axis ? 13 : 13, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = shade('#62b267', night);
+  box(ctx, b, 1, 4.5, car.color, night);
+  const cab = axis ? { x0: b.x0 + 0.015, x1: b.x1 - 0.015, y0: y - 0.13, y1: y + 0.12 } : { x0: x - 0.13, x1: x + 0.12, y0: b.y0 + 0.015, y1: b.y1 - 0.015 };
+  box(ctx, cab, 4.5, 7.5, night > 0.35 ? '#1c2230' : '#3a4656', night);
+  if (night > 0.35) {
+    const front = axis ? P(x, y + dir * 0.3, 2.5) : P(x + dir * 0.3, y, 2.5);
+    const ahead = axis ? P(x, y + dir * 0.75, 0) : P(x + dir * 0.75, y, 0);
+    ctx.fillStyle = 'rgba(255,238,190,0.16)';
+    ctx.beginPath();
+    ctx.ellipse(ahead[0], ahead[1], 15, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath();
+    ctx.arc(front[0], front[1], 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    const back = axis ? P(x, y - dir * 0.27, 2.5) : P(x - dir * 0.27, y, 2.5);
+    ctx.fillStyle = '#ff5a4d';
+    ctx.beginPath();
+    ctx.arc(back[0], back[1], 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Street lamps at the intersections
+function drawLamp(ctx, lx, ly, night) {
+  const base = P(lx, ly);
+  const top = [base[0], base[1] - 22];
+  ctx.strokeStyle = shade('#59616e', night, 0.4);
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.arc(p[0] - 2 * s, p[1] - 17 * s, 4.5 * s, 0, Math.PI * 2);
+  ctx.moveTo(base[0], base[1]);
+  ctx.lineTo(top[0], top[1]);
+  ctx.lineTo(top[0] + 5, top[1] + 1.5);
+  ctx.stroke();
+  const lit = night > 0.35;
+  if (lit) {
+    ctx.fillStyle = 'rgba(255,220,140,0.28)';
+    ctx.beginPath();
+    ctx.arc(top[0] + 5, top[1] + 2.5, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = lit ? '#ffe9b0' : shade('#d9dde3', night);
+  ctx.beginPath();
+  ctx.arc(top[0] + 5, top[1] + 2.5, 1.7, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -447,9 +586,18 @@ const CAPS = { claude: '#d9825b', codex: '#2fa58a', gemini: '#4f8fe8', ingest: '
 
 function drawNpc(ctx, npc, state) {
   const { night, time } = state;
-  const v = rotate(npc.pos.x, npc.pos.y, state.rot);
-  const [x, y] = P(v.x, v.y);
+  const w = walkPos(npc.pos);
+  const v = rotate(w.x, w.y, state.rot);
+  const [x, y0] = P(v.x, v.y);
   const t = time / 1000;
+  // Subagents are smaller: drawn scaled down around the feet
+  const small = npc.agent.parent ? 0.76 : 1;
+  const y = small === 1 ? y0 : 0;
+  if (small !== 1) {
+    ctx.save();
+    ctx.translate(x * (1 - small), y0);
+    ctx.scale(small, small);
+  }
   const step = npc.walking ? Math.sin(t * 11 + npc.phase) : 0;
   const bob = npc.walking ? Math.abs(step) * 1.5 : npc.mode === 'work' ? Math.sin(t * 6 + npc.phase) * 0.4 : 0;
 
@@ -476,7 +624,7 @@ function drawNpc(ctx, npc, state) {
   ctx.beginPath();
   ctx.arc(x, y - 17.5 - bob, 4, 0, Math.PI * 2);
   ctx.fill();
-  // 帽子的顏色代表它是哪個平台的 agent
+  // The hat colour shows which platform's agent it is
   ctx.fillStyle = shade(CAPS[npc.agent.provider] || npc.hair, night, 0.3);
   ctx.beginPath();
   ctx.arc(x, y - 18.5 - bob, 4.3, Math.PI, Math.PI * 2);
@@ -484,7 +632,7 @@ function drawNpc(ctx, npc, state) {
   ctx.fillRect(x - 4.3, y - 19 - bob, 8.6 + 2 * npc.facing, 1.4);
 
   if (npc.mode === 'work' && !npc.walking) {
-    // 筆電
+    // Laptop
     ctx.fillStyle = night > 0.35 ? '#bfe6ff' : '#e9f6ff';
     ctx.fillRect(x + 4 * npc.facing - 2.5, y - 12, 5, 3.5);
     ctx.fillStyle = '#4a5160';
@@ -517,7 +665,8 @@ function drawNpc(ctx, npc, state) {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, x, by + 0.5);
   }
-  return { id: npc.id, x, y: y - 10 };
+  if (small !== 1) ctx.restore();
+  return { id: npc.id, x, y: y0 - 10 * small };
 }
 
 function mixRgb(a, b, t) {
@@ -528,14 +677,35 @@ function mixRgb(a, b, t) {
 
 function drawSky(ctx, state) {
   const { night, width, height, time } = state;
-  const dusk = 1 - Math.abs(night - 0.5) * 2; // 黃昏與清晨最強
+  const dusk = 1 - Math.abs(night - 0.5) * 2; // strongest at dusk and dawn
   const g = ctx.createLinearGradient(0, 0, 0, height);
   g.addColorStop(0, mixRgb('#5fb0e8', '#060a22', night));
   g.addColorStop(0.55, mixRgb(mixRgb2('#a9d8f3', '#f2a36b', dusk), '#141c48', night * 0.9));
   g.addColorStop(1, mixRgb(mixRgb2('#dff1fb', '#f7c59a', dusk), '#232c5e', night * 0.9));
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, width, height);
+  if (night < 0.7) {
+    // Clouds drifting slowly by
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 7; i++) {
+      const w = 90 + rand01(i * 11 + 3) * 140;
+      const x = ((rand01(i * 11 + 1) * (width + 400) + (time / 1000) * (4 + rand01(i * 11 + 2) * 6)) % (width + 400)) - 200;
+      const y = 40 + rand01(i * 11 + 4) * height * 0.32;
+      ctx.globalAlpha = (0.2 + rand01(i * 11 + 5) * 0.25) * (1 - night / 0.7);
+      for (const [dx, dy, rx, ry] of [[0, 0, 0.5, 0.2], [-0.28, 0.05, 0.3, 0.14], [0.26, 0.04, 0.34, 0.15], [0.05, -0.1, 0.3, 0.16]]) {
+        ctx.beginPath();
+        ctx.ellipse(x + dx * w, y + dy * w, rx * w, ry * w, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
   if (night > 0.4) {
+    const halo = ctx.createRadialGradient(width - 150, 110, 18, width - 150, 110, 120);
+    halo.addColorStop(0, `rgba(220,228,255,${0.22 * Math.min(1, (night - 0.4) * 2)})`);
+    halo.addColorStop(1, 'rgba(220,228,255,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(width - 280, 0, 280, 240);
     ctx.fillStyle = '#ffffff';
     for (let i = 0; i < 90; i++) {
       const x = rand01(i * 3 + 1) * width;
@@ -564,7 +734,7 @@ export function render(ctx, state) {
   drawSky(ctx, state);
   ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * cam.x, dpr * cam.y);
 
-  // 地面
+  // Ground
   const occupied = new Set();
   const plaza = new Set();
   const mark = (lot, set = occupied) => {
@@ -574,7 +744,7 @@ export function render(ctx, state) {
   for (const lot of layout.plaza) mark(lot, plaza);
   for (const p of state.projects) mark(p.lot);
 
-  // 整座城市是一塊有厚度的地板
+  // The whole city is one slab with thickness
   const M = layout.max + 1;
   const m = layout.min;
   poly(ctx, [P(m, M), P(M, M), P(M, M, -16), P(m, M, -16)], shade('#6f5d49', night));
@@ -582,46 +752,88 @@ export function render(ctx, state) {
 
   const drawables = [];
   const dashes = [];
+  const walks = [];
+  const curbs = [];
+  const zebra = [];
+  const rect = (ax, ay, bx, by) => [P(ax, ay), P(bx, ay), P(bx, by), P(ax, by)];
+  const SW = 0.17; // width of the sidewalk
   ctx.lineWidth = 1;
   for (let ty = layout.min; ty <= layout.max; ty++) {
     for (let tx = layout.min; tx <= layout.max; tx++) {
-      const w = rotate(tx + 0.5, ty + 0.5, 4 - rot); // 這一格在原始座標裡是哪一格
+      const w = rotate(tx + 0.5, ty + 0.5, 4 - rot); // which tile this is in the original coordinates
       const wkey = Math.floor(w.x) + ',' + Math.floor(w.y);
       let color;
-      const rx = ((tx % PITCH) + PITCH) % PITCH === 2;
-      const ry = ((ty % PITCH) + PITCH) % PITCH === 2;
-      if (rx || ry) {
-        color = rx && ry ? '#535a68' : '#5d6472';
-        if (rx && !ry) dashes.push([P(tx + 0.5, ty + 0.2), P(tx + 0.5, ty + 0.8)]);
-        else if (ry && !rx) dashes.push([P(tx + 0.2, ty + 0.5), P(tx + 0.8, ty + 0.5)]);
-      } else if (occupied.has(wkey)) color = '#b9b5ab';
+      const rx = m3(tx) === 2;
+      const ry = m3(ty) === 2;
+      const s = hash(wkey);
+      if (rx && ry) {
+        color = '#40454e';
+        // The four corners of an intersection are sidewalk
+        walks.push(rect(tx, ty, tx + SW, ty + SW), rect(tx + 1 - SW, ty, tx + 1, ty + SW), rect(tx, ty + 1 - SW, tx + SW, ty + 1), rect(tx + 1 - SW, ty + 1 - SW, tx + 1, ty + 1));
+      } else if (rx || ry) {
+        color = s % 2 ? '#474c57' : '#434852';
+        // Both sides of the road are sidewalk; the end next to the intersection gets a crosswalk, the other end a centre line
+        const near = m3(rx ? ty : tx) === 1; // the intersection is on the side with the larger coordinate
+        const za = near ? 0.7 : 0.08;
+        const da = near ? 0.12 : 0.5;
+        if (rx) {
+          walks.push(rect(tx, ty, tx + SW, ty + 1), rect(tx + 1 - SW, ty, tx + 1, ty + 1));
+          curbs.push([P(tx + SW, ty), P(tx + SW, ty + 1)], [P(tx + 1 - SW, ty), P(tx + 1 - SW, ty + 1)]);
+          for (let k = 0; k < 5; k++) zebra.push(rect(tx + 0.215 + k * 0.125, ty + za, tx + 0.285 + k * 0.125, ty + za + 0.22));
+          dashes.push([P(tx + 0.5, ty + da), P(tx + 0.5, ty + da + 0.38)]);
+        } else {
+          walks.push(rect(tx, ty, tx + 1, ty + SW), rect(tx, ty + 1 - SW, tx + 1, ty + 1));
+          curbs.push([P(tx, ty + SW), P(tx + 1, ty + SW)], [P(tx, ty + 1 - SW), P(tx + 1, ty + 1 - SW)]);
+          for (let k = 0; k < 5; k++) zebra.push(rect(tx + za, ty + 0.215 + k * 0.125, tx + za + 0.22, ty + 0.285 + k * 0.125));
+          dashes.push([P(tx + da, ty + 0.5), P(tx + da + 0.38, ty + 0.5)]);
+        }
+      } else if (occupied.has(wkey)) color = s % 2 ? '#b5b1a7' : '#aeaaa0';
       else if (plaza.has(wkey)) color = (tx + ty) % 2 ? '#d9d2c0' : '#cfc7b3';
       else {
-        const s = hash(wkey);
-        color = s % 3 ? '#7fb062' : '#76a85b';
-        if (rand01(s) < 0.3) drawables.push({ key: tx + ty, order: 0, tree: [tx, ty, s] });
+        color = ['#74a65a', '#7bae60', '#6f9f55', '#79aa5c'][s % 4];
+        if (rand01(s) < 0.34) drawables.push({ key: tx + ty, order: 0, tree: [tx, ty, s] });
       }
       const c = shade(color, night);
       poly(ctx, [P(tx, ty), P(tx + 1, ty), P(tx + 1, ty + 1), P(tx, ty + 1)], c, c);
     }
   }
 
-  // 道路中線
+  // Sidewalks and kerbs
+  const walkColor = shade('#b7b4ab', night);
+  ctx.beginPath();
+  for (const q of walks) trace(ctx, q);
+  ctx.fillStyle = walkColor;
+  ctx.fill();
+  ctx.beginPath();
+  for (const [a, b] of curbs) {
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = 'rgba(8,12,30,0.32)';
+  ctx.stroke();
+
+  // Crosswalks and road centre lines
+  ctx.beginPath();
+  for (const q of zebra) trace(ctx, q);
+  ctx.fillStyle = night > 0.35 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.72)';
+  ctx.fill();
   ctx.beginPath();
   for (const [a, b] of dashes) {
     ctx.moveTo(a[0], a[1]);
     ctx.lineTo(b[0], b[1]);
   }
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = night > 0.35 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.4)';
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = night > 0.35 ? 'rgba(236,200,90,0.3)' : 'rgba(236,200,90,0.85)';
   ctx.stroke();
 
-  // 建築的影子，落在東北方的地面上
-  ctx.fillStyle = `rgba(8,12,30,${0.2 - night * 0.1})`;
+  // Building shadows, cast on the ground to the north-east. Drawn in two layers so the edge is not too hard.
+  ctx.fillStyle = `rgba(8,12,30,${0.15 - night * 0.07})`;
   ctx.beginPath();
+  let soft = 1;
   const shadow = (lot, d, h) => {
-    const b = inset(lot, d);
-    const L = h * 0.011;
+    const b = inset(lot, d - 0.05); // slightly larger than the building, so the foot of the wall gets a contact shadow
+    const L = h * 0.014 * soft;
     trace(ctx, [P(b.x0, b.y1), P(b.x1, b.y1), P(b.x1 + L, b.y1 - L), P(b.x1 + L, b.y0 - L), P(b.x0 + L, b.y0 - L), P(b.x0, b.y0)]);
   };
   shadow(V(layout.palace), 0, 70);
@@ -630,8 +842,16 @@ export function render(ctx, state) {
     shadow(V(p.lot), s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
   }
   ctx.fill();
+  soft = 0.82;
+  ctx.beginPath();
+  shadow(V(layout.palace), 0, 70);
+  for (const p of state.projects) {
+    const s = specOf(p);
+    shadow(V(p.lot), s.kind === 'shop' ? 0.42 : s.kind === 'apartment' ? 0.3 : 0.2, s.height);
+  }
+  ctx.fill();
 
-  // 夜晚的路燈光暈
+  // Street lamp glow at night
   if (night > 0.35) {
     const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 44);
     glow.addColorStop(0, 'rgba(255, 214, 130, 0.30)');
@@ -655,9 +875,14 @@ export function render(ctx, state) {
     const lot = V(p.lot);
     drawables.push({ key: lot.sortKey, order: 1, project: p, lot });
   }
+  for (let a = layout.min; a <= layout.max; a += PITCH) {
+    for (let b = layout.min; b <= layout.max; b += PITCH) drawables.push({ key: a + b, order: 0, lamp: [a + 0.09, b + 0.91] });
+  }
+  for (const car of carsOf(layout, state.time, night)) drawables.push({ key: Math.floor(car.x) + Math.floor(car.y), order: 1.5, car });
   for (const n of state.npcs) {
     if (n.hidden) continue;
-    const v = rotate(n.pos.x, n.pos.y, rot);
+    const w = walkPos(n.pos);
+    const v = rotate(w.x, w.y, rot);
     drawables.push({ key: Math.floor(v.x) + Math.floor(v.y), order: 2, npc: n });
   }
   drawables.sort((a, b) => a.key - b.key || a.order - b.order);
@@ -666,6 +891,8 @@ export function render(ctx, state) {
   const labels = [];
   for (const d of drawables) {
     if (d.tree) drawTree(ctx, d.tree[0], d.tree[1], d.tree[2], night);
+    else if (d.lamp) drawLamp(ctx, d.lamp[0], d.lamp[1], night);
+    else if (d.car) drawCar(ctx, d.car, night);
     else if (d.npc) hits.npcs.push(drawNpc(ctx, d.npc, state));
     else {
       const lot = d.lot;
@@ -681,13 +908,13 @@ export function render(ctx, state) {
     }
   }
 
-  // 標籤畫在最上層，字的大小不隨縮放改變
+  // Labels are drawn on the top layer, and their text size does not change with zoom
   const fs = 11 / zoom;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  // 重要的先畫（滑鼠指到的、市政府、有人在工作的、規模大的），後面的標籤如果會疊到就不畫，
-  // 滑鼠移上去時再顯示
+  // Important ones are drawn first (the hovered one, City Hall, ones with someone working, large ones); later labels are skipped if they would overlap,
+  // and are shown when the mouse moves over them
   const rank = (l) => {
     if (state.hoverBuilding === l.id || state.selectedBuilding === l.id) return 0;
     if (l.palace) return 1;
@@ -735,6 +962,14 @@ export function render(ctx, state) {
       ctx.fillText(String(state.pending), l.at[0], by);
     }
   }
+  // Darken the edges of the view slightly so the eye stays on the city
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const { width, height } = state;
+  const vg = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.45, width / 2, height / 2, Math.max(width, height) * 0.75);
+  vg.addColorStop(0, 'rgba(6,8,22,0)');
+  vg.addColorStop(1, 'rgba(6,8,22,0.34)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, width, height);
   return hits;
 }
 

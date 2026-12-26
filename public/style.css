@@ -137,6 +137,7 @@ h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; padding-right: 2
   margin-bottom: 6px;
   padding: 8px 10px;
 }
+.session.sub { margin-left: 18px; width: calc(100% - 18px); }
 .session .title {
   display: block;
   overflow: hidden;
@@ -154,6 +155,23 @@ h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; padding-right: 2
   font-size: 18px;
   line-height: 1;
 }
+
+#expand-inspector {
+  position: absolute;
+  top: 10px;
+  right: 44px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Expanded: the panel covers almost the whole screen, with the content centred at a readable width */
+#inspector.wide { left: 12px; width: auto; z-index: 5; background: rgba(18, 22, 40, 0.97); }
+#inspector.wide #inspector-body { width: 100%; max-width: 980px; margin: 0 auto; }
+h3 { padding-right: 62px; }
+.title-row { margin-right: 68px; }
 
 #chat {
   flex: 1;
@@ -193,6 +211,28 @@ h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; padding-right: 2
   font-size: 12px;
   pointer-events: none;
 }
+
+#jobs-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.chip.failed { background: rgba(230, 57, 70, 0.25); color: #ff9aa2; }
+.actions:empty { display: none; }
+.compose { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); flex: none; }
+.compose textarea {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  max-height: 180px;
+  resize: vertical;
+  font: inherit;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.compose textarea:focus { outline: none; border-color: var(--accent); }
+.compose-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.compose-row button { flex: none; padding: 6px 14px; font-weight: 600; }
+button:disabled { opacity: 0.5; cursor: default; }
 
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }

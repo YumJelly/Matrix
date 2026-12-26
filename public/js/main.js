@@ -29,6 +29,7 @@ let agents = [];
 let sources = [];
 let demolished = [];
 let approvals = [];
+let jobs = [];
 let petitioners = new Set();
 let hits = { buildings: [], npcs: [] };
 let nightMode = 'auto';
@@ -64,17 +65,17 @@ function titleOf(s) {
   return s.title || t('session.untitled');
 }
 
-// ---- 資料同步 ----
+// ---- Data sync ----
 async function getJson(url, options) {
   const res = await fetch(url, options);
-  if (res.status === 401) location.reload(); // 區域網路模式的登入過期了
+  if (res.status === 401) location.reload(); // the LAN mode login has expired
   if (!res.ok) throw new Error(res.status);
   return res.json();
 }
 
 function postJson(url, body) {
   return getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch((e) => {
-    // 從區域網路連進來的裝置只能看
+    // Devices connected over the LAN can only watch
     if (e.message === '403') alert(t('readonly'));
     throw e;
   });
@@ -120,13 +121,14 @@ async function pollCity() {
     );
     if (!centered) {
       centered = true;
-      // 一開始讓整座城市剛好放進畫面
+      // Start with the whole city fitted exactly into the view
       const span = (state.layout.max - state.layout.min + 1) * 64;
       state.zoom = Math.max(0.5, Math.min(1.8, Math.min(state.width / span, (state.height - 120) / (span / 2 + 200))));
       state.cam.x = state.width / 2;
       state.cam.y = state.height / 2 - 16 * state.zoom;
     }
     updatePetitioners();
+    renderJobs();
   } catch {
     $('stats').textContent = t('stats.offline');
   }
@@ -155,7 +157,7 @@ function updatePetitioners() {
   state.pending = approvals.length;
 }
 
-// ---- 市長辦公桌 ----
+// ---- Mayor's desk ----
 let deskKey = null;
 function renderDesk() {
   const key = approvals.map((a) => a.id).join('|');
@@ -198,7 +200,106 @@ function renderDesk() {
   );
 }
 
-// ---- 檢視面板 ----
+// ---- Tasks handed out ----
+async function pollJobs() {
+  try {
+    jobs = (await getJson('/api/jobs')).jobs;
+  } catch {
+    return;
+  }
+  renderJobs();
+}
+
+function jobSession(j) {
+  const project = state.projects.find((p) => p.id === j.projectId);
+  const session = project && j.sessionKey ? project.sessions.find((s) => s.key === j.sessionKey) : null;
+  return session ? { project, session } : null;
+}
+
+let jobsKey = null;
+function renderJobs() {
+  const shown = jobs.slice(0, 8);
+  const key = shown.map((j) => [j.id, j.status, j.activity, j.reply, j.denied, jobSession(j) ? 1 : 0].join(':')).join('|');
+  if (key === jobsKey) return;
+  jobsKey = key;
+  $('jobs-wrap').hidden = shown.length === 0;
+  $('jobs').replaceChildren(
+    ...shown.map((j) => {
+      const hit = jobSession(j);
+      const tone = j.status === 'running' ? ' working' : j.status === 'failed' ? ' failed' : '';
+      return el(
+        'div',
+        { class: 'card' },
+        el('div', {}, el('b', { text: j.projectName })),
+        el('div', { class: 'muted', text: j.prompt }),
+        el(
+          'div',
+          { class: 'row' },
+          el('span', { class: 'chip' + tone, text: t('job.' + j.status) }),
+          j.status === 'running' && j.activity ? el('span', { class: 'chip', text: j.activity }) : null,
+          el('span', { class: 'muted', text: new Date(j.startedAt).toLocaleTimeString() })
+        ),
+        j.status === 'failed' && j.error && has('job.err.' + j.error) ? el('div', { class: 'muted', text: t('job.err.' + j.error) }) : null,
+        j.denied ? el('div', { class: 'muted', text: t('job.denied', j.denied) }) : null,
+        j.reply && j.status !== 'running' ? el('pre', { text: j.reply }) : null,
+        el(
+          'div',
+          { class: 'actions' },
+          j.status === 'running'
+            ? el('button', {
+                class: 'deny',
+                type: 'button',
+                text: t('job.stop'),
+                onclick: () =>
+                  postJson('/api/jobs/' + j.id + '/stop', {})
+                    .catch(() => {})
+                    .then(pollJobs),
+              })
+            : null,
+          hit ? el('button', { type: 'button', text: t('desk.view'), onclick: () => showSession(hit.project.id, hit.session) }) : null
+        )
+      );
+    })
+  );
+}
+
+// Input box for handing out a task. s is the session to continue; without s a new resident is sent to this building.
+function composer(projectId, s) {
+  if (s && s.parent) return el('div', { class: 'compose muted', text: t('sub.noSend') });
+  if (s && s.provider !== 'claude') return el('div', { class: 'compose muted', text: t('send.unsupported', s.agent) });
+  const input = el('textarea', { rows: '2', maxlength: '8000', placeholder: t(s ? 'send.placeholderReply' : 'send.placeholderNew'), title: t('send.keys') });
+  const note = el('div', { class: 'muted', text: t('send.keys') });
+  const button = el('button', { class: 'allow', type: 'button', text: t(s ? 'send.reply' : 'send.new') });
+  const submit = async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const res = await fetch('/api/agent/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, sessionKey: s ? s.key : null, prompt: input.value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403) note.textContent = t('readonly');
+      else if (!res.ok) note.textContent = t(has('send.err.' + data.error) ? 'send.err.' + data.error : 'send.err.unknown');
+      else {
+        input.value = '';
+        note.textContent = t('send.sent');
+        pollJobs();
+      }
+    } catch {
+      note.textContent = t('send.err.offline');
+    }
+    button.disabled = false;
+  };
+  button.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
+  });
+  return el('div', { class: 'compose' }, input, el('div', { class: 'compose-row' }, note, button));
+}
+
+// ---- Inspector panel ----
 function openInspector(...nodes) {
   $('inspector-body').replaceChildren(...nodes.filter(Boolean));
   $('inspector').hidden = false;
@@ -214,10 +315,22 @@ function closeInspector() {
 function sessionButton(projectId, s, prefix = '') {
   return el(
     'button',
-    { class: 'session', type: 'button', onclick: () => showSession(projectId, s) },
+    { class: 'session' + (s.parent ? ' sub' : ''), type: 'button', onclick: () => showSession(projectId, s) },
     el('span', { class: 'title', text: prefix + titleOf(s) }),
-    el('span', { class: 'muted', text: `${s.agent} · ${t('status.' + s.status)} · ${ago(s.lastActive)}` })
+    el('span', { class: 'muted', text: `${s.parent ? t('sub.kind') + (s.agentName ? ' ' + s.agentName : '') : s.agent} · ${t('status.' + s.status)} · ${ago(s.lastActive)}` })
   );
+}
+
+// Subagents are listed under the main agent that dispatched them
+function familyOrder(sessions) {
+  const out = [];
+  const subs = sessions.filter((s) => s.parent);
+  for (const s of sessions) {
+    if (s.parent) continue;
+    out.push(s, ...subs.filter((x) => x.parent === s.key));
+  }
+  out.push(...subs.filter((x) => !out.includes(x)));
+  return out;
 }
 
 function pencilIcon() {
@@ -227,7 +340,7 @@ function pencilIcon() {
   return span.firstChild;
 }
 
-// 建築名稱加上旁邊的筆：按下去直接在原地改名，Enter 儲存、Esc 取消
+// Building name with a pencil beside it: click to rename in place, Enter saves, Esc cancels
 function titleRow(p) {
   const row = el('div', { class: 'title-row' });
   const show = () =>
@@ -274,7 +387,7 @@ function titleRow(p) {
   return row;
 }
 
-// 太長的路徑只顯示頭尾，點一下展開
+// Overly long paths show only the head and tail; click to expand
 function shortPath(p) {
   if (p.length <= 40) return p;
   const sep = p.includes('\\') ? '\\' : '/';
@@ -305,7 +418,7 @@ function pathLine(p) {
   return node;
 }
 
-// 拆除要按兩次：第一次只是問，第二次才真的拆
+// Demolishing takes two clicks: the first only asks, the second actually demolishes
 function demolishZone(p) {
   const wrap = el('div', { class: 'danger-zone' });
   const idle = () =>
@@ -355,8 +468,10 @@ function showProject(p) {
     el('div', { class: 'row' }, ...p.agents.map((a) => el('span', { class: 'chip', text: a }))),
     el('div', { class: 'muted', text: t('project.last', ago(p.lastActive)) }),
     el('h2', { style: 'margin-top:14px', text: t('project.residents') }),
-    el('div', {}, ...p.sessions.map((s) => sessionButton(p.id, s))),
+    el('div', {}, ...familyOrder(p.sessions).map((s) => sessionButton(p.id, s))),
     p.sessionCount > p.sessions.length ? el('div', { class: 'muted', text: t('project.more', p.sessions.length) }) : null,
+    p.cwd ? el('h2', { style: 'margin-top:14px', text: t('send.newTitle') }) : null,
+    p.cwd ? composer(p.id, null) : null,
     demolishZone(p)
   );
 }
@@ -404,6 +519,7 @@ function showPalace() {
 }
 
 function agentKind(s) {
+  if (s.parent) return [t('sub.kind'), s.agentName, s.model].filter(Boolean).join(' · ');
   const via = s.entrypoint ? (has('via.' + s.entrypoint) ? t('via.' + s.entrypoint) : s.entrypoint) : null;
   return [s.agent, s.model, via].filter(Boolean).join(' · ');
 }
@@ -414,6 +530,7 @@ async function showSession(projectId, s) {
   state.selectedNpc = s.key;
   openSession = { key: s.key, lastActive: 0 };
   const npc = npcMap.get(s.key);
+  const parentSession = s.parent && project ? project.sessions.find((x) => x.key === s.parent) : null;
   const act = s.activity && s.activity.kind === 'tool' ? t('session.lastTool', s.activity.name) + (s.activity.detail ? '：' + s.activity.detail : '') : null;
   openInspector(
     el('h3', { text: titleOf(s) }),
@@ -426,7 +543,9 @@ async function showSession(projectId, s) {
       project ? el('button', { type: 'button', text: '← ' + project.name, onclick: () => showProject(project) }) : null
     ),
     act ? el('div', { class: 'muted', text: act }) : null,
-    el('div', { id: 'chat' }, el('div', { class: 'muted', text: t('session.loading') }))
+    parentSession ? el('button', { class: 'session', type: 'button', onclick: () => showSession(projectId, parentSession) }, el('span', { class: 'title', text: t('sub.of', titleOf(parentSession)) })) : null,
+    el('div', { id: 'chat' }, el('div', { class: 'muted', text: t('session.loading') })),
+    composer(projectId, s)
   );
   await refreshChat(true);
 }
@@ -461,7 +580,7 @@ async function refreshChat(first) {
   if (atBottom) chat.scrollTop = chat.scrollHeight;
 }
 
-// ---- 輸入 ----
+// ---- Input ----
 function toWorld(e) {
   const r = canvas.getBoundingClientRect();
   return [(e.clientX - r.left - state.cam.x) / state.zoom, (e.clientY - r.top - state.cam.y) / state.zoom];
@@ -535,7 +654,7 @@ canvas.addEventListener(
   { passive: false }
 );
 
-// 旋轉地圖：以市政府為軸轉 90 度，畫面中央看到的地方保持不動
+// Rotate the map: turn 90 degrees around City Hall, keeping the spot seen at the centre of the view in place
 function rotateMap(dir) {
   const cx = (state.width / 2 - state.cam.x) / state.zoom;
   const cy = (state.height / 2 - state.cam.y) / state.zoom;
@@ -563,14 +682,33 @@ $('rotate-left').addEventListener('click', () => rotateMap(-1));
 $('rotate-right').addEventListener('click', () => rotateMap(1));
 $('lang').addEventListener('click', toggleLang);
 $('close-inspector').addEventListener('click', closeInspector);
+
+// Expand the panel to nearly full screen; click again to shrink it back
+const EXPAND_ICON =
+  '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>';
+const SHRINK_ICON =
+  '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 7H9V3M9 7l4.5-4.5M3 9h4v4M7 9l-4.5 4.5"/></svg>';
+function setWide(wide) {
+  $('inspector').classList.toggle('wide', wide);
+  const button = $('expand-inspector');
+  button.innerHTML = wide ? SHRINK_ICON : EXPAND_ICON;
+  button.title = t(wide ? 'panel.shrink' : 'panel.expand');
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', String(wide));
+  const chat = $('chat');
+  if (chat) chat.scrollTop = chat.scrollHeight;
+}
+$('expand-inspector').addEventListener('click', () => setWide(!$('inspector').classList.contains('wide')));
+setWide(false);
 $('daynight').addEventListener('click', () => {
   nightMode = { auto: 'day', day: 'night', night: 'auto' }[nightMode];
   updateTimeButton();
 });
 
-// 靜態文字
+// Static text
 document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
 $('desk-title').textContent = t('desk.title');
+$('jobs-title').textContent = t('jobs.title');
 $('hint').textContent = t('hint');
 $('lang').textContent = t('lang.switch');
 $('rotate-left').title = t('rotate.left');
@@ -602,7 +740,7 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// ---- 主迴圈 ----
+// ---- Main loop ----
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -628,12 +766,14 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// 給測試與除錯用
+// For testing and debugging
 window.__matrix = { state, hits: () => hits, rotateMap };
 
 pollCity();
 pollApprovals();
 setInterval(pollCity, 3000);
 setInterval(pollApprovals, 1500);
+pollJobs();
+setInterval(pollJobs, 2000);
 setInterval(() => refreshChat(false), 3000);
 requestAnimationFrame(frame);

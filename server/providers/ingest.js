@@ -1,6 +1,6 @@
 'use strict';
-// 通用接入：任何平台的 agent 都可以用 HTTP 把事件送進來（POST /api/ingest），
-// 不需要 Matrix 認識它的紀錄格式。事件存成 ~/.matrix/ingest/<來源>/<sessionId>.jsonl。
+// Generic ingest: an agent on any platform can send events in over HTTP (POST /api/ingest),
+// without Matrix having to know its record format. Events are stored as ~/.matrix/ingest/<source>/<sessionId>.jsonl.
 
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,7 @@ const ROOT = path.join(HOME, 'ingest');
 const NAME = /^[\w][\w .-]{0,39}$/;
 const SESSION = /^[\w][\w.-]{0,79}$/;
 
-// 驗證並寫入一筆事件。成功回傳 null，失敗回傳錯誤訊息。
+// Validate and write one event. Returns null on success, an error message on failure.
 async function append(body) {
   if (!body || typeof body !== 'object') return 'body must be a JSON object';
   const source = String(body.source || '').trim();
@@ -64,7 +64,7 @@ async function scan() {
       const meta = await cached(file, stat, () => readMeta(file, stat.size));
       sessions.push({
         provider: 'ingest',
-        source: d.name, // 顯示用的平台名稱
+        source: d.name, // platform name for display
         id: f.name.slice(0, -6),
         cwd: meta.cwd,
         group: 'ingest:' + d.name + ':' + (meta.project || meta.cwd || f.name),

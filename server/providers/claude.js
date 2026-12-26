@@ -1,12 +1,18 @@
 'use strict';
-// Claude Code：~/.claude/projects/<專案>/<sessionId>.jsonl
+// Claude Code: ~/.claude/projects/<project>/<sessionId>.jsonl
 
+const fsp = require('fs/promises');
 const path = require('path');
 const os = require('os');
 const { MAX_TEXT, headTail, tailLines, cached, clip, toolSummary, statSafe, listDir } = require('../util');
 
 const ROOT = process.env.MATRIX_CLAUDE_DIR || path.join(os.homedir(), '.claude', 'projects');
-const META_PER_PROJECT = 30; // 每個專案只解析最近這麼多個 session 的內容
+const META_PER_PROJECT = 30; // only the most recent this many sessions per project have their contents parsed
+// Subagent records are in <project>/<sessionId>/subagents/agent-<id>.jsonl
+const SUB_PARENTS = 8; // only the most recent this many sessions per project are checked for subagents
+const SUB_PARENT_MS = 24 * 60 * 60 * 1000;
+const SUB_WINDOW_MS = 30 * 60 * 1000; // a subagent that has been stopped for longer than this is no longer shown
+const isSubFile = (file) => /[\\/]subagents[\\/]/.test(file);
 
 function stripReminders(s) {
   return s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
@@ -26,13 +32,14 @@ function userText(entry) {
   return '';
 }
 
-async function readMeta(file, stat) {
+// sub: this is a subagent record, where every line is marked as sidechain
+async function readMeta(file, stat, sub = false) {
   const { head, tail } = await headTail(file, stat.size);
   const meta = { cwd: null, firstPrompt: null, title: null, agentName: null, lastPrompt: null, model: null, entrypoint: null, activity: null };
   for (const e of head) {
     if (!meta.cwd && typeof e.cwd === 'string') meta.cwd = e.cwd;
     if (!meta.entrypoint && typeof e.entrypoint === 'string') meta.entrypoint = e.entrypoint;
-    if (!meta.firstPrompt && e.type === 'user' && !e.isMeta && !e.isSidechain && !e.isCompactSummary) {
+    if (!meta.firstPrompt && e.type === 'user' && !e.isMeta && (sub || !e.isSidechain) && !e.isCompactSummary) {
       const t = userText(e);
       if (t) meta.firstPrompt = clip(t, 200);
     }
@@ -43,17 +50,52 @@ async function readMeta(file, stat) {
     if (e.type === 'custom-title' && e.customTitle) meta.title = String(e.customTitle);
     else if (e.type === 'agent-name' && e.agentName) meta.agentName = String(e.agentName);
     else if (e.type === 'last-prompt' && e.lastPrompt) meta.lastPrompt = clip(stripReminders(String(e.lastPrompt)), 200);
-    else if (e.type === 'assistant' && e.message && !e.isSidechain) {
+    else if (e.type === 'assistant' && e.message && (sub || !e.isSidechain)) {
       if (typeof e.message.model === 'string' && !e.message.model.startsWith('<')) meta.model = e.message.model;
       const blocks = Array.isArray(e.message.content) ? e.message.content : [];
       const tool = blocks.filter((b) => b.type === 'tool_use').pop();
       if (tool) meta.activity = { kind: 'tool', name: tool.name, detail: toolSummary(tool.input) };
       else if (blocks.some((b) => b.type === 'text')) meta.activity = { kind: 'text' };
-    } else if (e.type === 'user' && !e.isMeta && !e.isSidechain && userText(e)) {
+    } else if (e.type === 'user' && !e.isMeta && (sub || !e.isSidechain) && userText(e)) {
       meta.activity = { kind: 'user' };
     }
   }
   return meta;
+}
+
+async function scanSubagents(dir, parent, now) {
+  const subDir = path.join(dir, parent.id, 'subagents');
+  const out = [];
+  for (const d of await listDir(subDir)) {
+    if (!d.isFile() || !/^agent-.+\.jsonl$/.test(d.name)) continue;
+    const file = path.join(subDir, d.name);
+    const stat = await statSafe(file);
+    if (!stat || !stat.size || now - stat.mtimeMs > SUB_WINDOW_MS) continue;
+    let info = {};
+    try {
+      info = JSON.parse(await fsp.readFile(file.slice(0, -6) + '.meta.json', 'utf8')) || {};
+    } catch {}
+    let meta = {};
+    try {
+      meta = await cached(file, stat, () => readMeta(file, stat, true));
+    } catch {}
+    out.push({
+      provider: 'claude',
+      id: parent.id + '.' + d.name.slice(6, -6),
+      parent: parent.id,
+      group: parent.group,
+      title: (typeof info.description === 'string' && info.description) || meta.firstPrompt || null,
+      agentName: typeof info.agentType === 'string' ? info.agentType : null,
+      model: meta.model || (typeof info.model === 'string' ? info.model : null),
+      entrypoint: null,
+      activity: meta.activity || null,
+      lastActive: stat.mtimeMs,
+      firstSeen: stat.birthtimeMs || stat.mtimeMs,
+      bytes: stat.size,
+      ref: file,
+    });
+  }
+  return out;
 }
 
 async function scanDir(dirName) {
@@ -95,7 +137,10 @@ async function scanDir(dirName) {
       ref: f.file,
     });
   }
-  for (const s of sessions) s.cwd = cwd; // 同一個資料夾的 session 屬於同一個專案
+  const now = Date.now();
+  const parents = sessions.slice(0, SUB_PARENTS).filter((s) => now - s.lastActive < SUB_PARENT_MS);
+  for (const subs of await Promise.all(parents.map((s) => scanSubagents(dir, s, now)))) sessions.push(...subs);
+  for (const s of sessions) s.cwd = cwd; // sessions in the same folder belong to the same project
   return sessions;
 }
 
@@ -108,9 +153,10 @@ async function read(file) {
   const stat = await statSafe(file);
   if (!stat) return null;
   const { entries, truncated } = await tailLines(file, stat.size);
+  const sub = isSubFile(file);
   const messages = [];
   for (const e of entries) {
-    if (e.isSidechain || e.isMeta || e.isCompactSummary) continue;
+    if ((e.isSidechain && !sub) || e.isMeta || e.isCompactSummary) continue;
     if (e.type === 'user') {
       const text = userText(e);
       if (text) messages.push({ role: 'user', time: e.timestamp || null, text: clip(text, MAX_TEXT), tools: [] });

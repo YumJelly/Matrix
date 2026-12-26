@@ -4,7 +4,8 @@
 
 ## 和使用者合作
 
-- 用繁體中文回覆。程式裡的註解也是中文。
+- 用繁體中文回覆。程式裡的註解用英文。
+- 文件要有中文與英文兩種：`README.zh-TW.md` 與 `README.md` 內容要同步，示範截圖也是兩組（`docs/zh-TW/`、`docs/en/`），只用 `npm run demo` 的示範資料拍，不用使用者的真實資料。
 - 使用者要的是「打開就能用的成品」，不是計畫書。做完要自己在瀏覽器裡實際操作驗證，再回報。
 - 沒驗證過的要明講（例如 Codex、Gemini 的讀取程式目前只用手寫範例檔測過）。
 - 設計上的決定可以自己做，做完說明理由即可；使用者會直接說哪裡不對。
@@ -24,7 +25,8 @@ server/index.js       HTTP 伺服器、路由、審批佇列、區域網路模�
 server/city.js        把各 provider 的 session 依工作資料夾分組成建築；命名、拆除、地塊配置
 server/providers/     每個平台一個讀取程式：claude、codex、gemini、ingest（通用 HTTP 接入）
 server/util.js        讀大檔案的頭尾、快取、共用小工具
-server/demo.js        示範資料，介面與 city.js 相同
+server/dispatch.js    交辦任務：用 `claude -p` 啟動 agent、解析 stream-json、追蹤與停止
+server/demo.js        示範資料，介面與 city.js 相同（交辦任務在示範模式只演一段假進度）
 hooks/matrix-approve.js  Claude Code 的 PermissionRequest hook
 public/js/city.js     地塊配置、等角投影、旋轉、沿道路的路線
 public/js/render.js   所有繪製（Canvas 2D，沒有圖檔）
@@ -41,23 +43,26 @@ public/js/i18n.js     中英文字表
 - **旋轉**是把世界座標以市政府中心 (1,1) 轉 90 度後再投影；地面範圍刻意做成對這個中心對稱。繪製程式都假設看得到的是南面與東面，所以不要改成任意角度。
 - **畫面排序**用格子座標的和（x+y），建築取最前面那一格。居民只走在道路上，所以這個簡單的排序是對的。
 - **區域網路模式**（`npm run lan`，即 `MATRIX_LAN=1`）預設關閉。開啟時另外綁定私有網段的位址，刻意不綁 `0.0.0.0`（使用者的電腦同時有公開 IP）。非 loopback 的請求要先用密碼登入，而且一律唯讀：所有 POST（審批、改名、拆除、ingest、hook）都回 403。不要放寬這一點，否則區網上的裝置就能替使用者批准 agent 的權限請求。「記住這台裝置」把 token 的雜湊存在 `~/.matrix/devices.json`，伺服器啟動時讀一次；記住的裝置同樣唯讀。
+- **交辦任務**（`server/dispatch.js`）只支援 Claude Code。新任務是 `claude -p`，接著講是 `claude -p --resume <id>`，prompt 走 stdin。刻意不傳任何權限相關的旗標：權限模式維持 Claude Code 的預設值，需要權限的動作靠審批 hook 送到市長辦公桌。不要加「略過權限」或自動允許的選項。正在工作的 session 不能交辦（避免兩個行程寫同一個紀錄檔）。只有本機（loopback）能交辦。
+- **子 agent** 的紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`（旁邊的 `.meta.json` 有 `agentType`、`description`）。只顯示 30 分鐘內有動靜的；session 的 `parent` 欄位是主 agent 的 key；不算進 session 數量；不能直接交辦。
+- **居民畫在人行道上**：`npc.pos` 仍然在道路中線（路線計算沒變），繪製時用 `render.js` 的 `walkPos()` 偏到路邊。車子的位置完全由時間算出來，沒有狀態。
 - **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
 - **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。
 - 程式碼裡有些名稱還叫 `palace`、`villa`、`hut`，那是早期的命名（總統府、別墅、小屋），介面上已經是市政府、摩天樓、店屋。
 
 ## 目前狀態
 
-已完成：城市與天際線美術、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語。
+已完成：城市與天際線美術（柏油路、人行道、斑馬線、車流、路燈、雲、玻璃反光）、日夜、居民行為、點擊檢視與對話、市長審批、多平台接入、建築自動命名與手動改名、路徑收合、拆除與重建、地圖旋轉、中英雙語、區域網路模式、交辦任務給 Claude Code、子 agent 居民、面板展開。
 
 還沒驗證：
 
-- 審批的 hook 只用模擬請求測過，沒有在真實的 Claude Code 權限請求上跑過。使用者也還沒在自己的設定裡啟用它。
+- 審批的 hook 只用模擬請求測過，沒有在真實的 Claude Code 權限請求上跑過。要不要啟用由使用者自己改 `~/.claude/settings.json`。
+- 交辦任務：這台電腦的 `claude` 指令沒有登入（`claude auth status` 是 `loggedIn: false`，桌面版 app 的登入不通用），所以只驗證到啟動、拿到 session id、把登入失敗顯示成「指令沒有登入」。登入後讓 agent 真的做完一件事還沒驗證過。
 - Codex CLI、Gemini CLI 的讀取程式只用手寫範例檔測過，使用者的電腦上沒有裝這兩個工具。
 
 還沒做（使用者提過或很可能會要的）：
 
-- 子 agent 顯示成獨立居民（紀錄在 `<專案>/<sessionId>/subagents/agent-*.jsonl`）。
-- 在畫面上回覆 agent 或指派新任務。
+- 交辦任務給 Codex CLI、Gemini CLI。
 - 只收起單一對話（目前拆除是以整棟建築為單位）。
 - 拆除沒有動畫。
 

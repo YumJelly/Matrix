@@ -8,7 +8,7 @@
 
 ![白天的城市](docs/zh-TW/city-day.jpg)
 
-| 夜晚 | 點建築看專案與住在裡面的 agent |
+| 夜晚 | 點建築：住在裡面的 agent 與子 agent，還可以直接交辦任務 |
 | --- | --- |
 | ![夜晚的城市](docs/zh-TW/city-night.jpg) | ![建築面板](docs/zh-TW/building-panel.jpg) |
 
@@ -19,6 +19,8 @@
 - 每個 **agent**（Claude Code、Codex CLI、Gemini CLI 或任何你接進來的 agent 的一個 session）是一位居民，會依真實狀態過日子：工作、散步、休息、晚上回家睡覺。
 - **你是市長**。agent 需要權限時會走到市政府等你，你在畫面上批准或駁回。
 - 點建築看專案資訊，點居民看它是哪個 agent 以及完整對話。
+- **可以直接交辦任務**：在建築上派一位新的 Claude Code 居民，或接著某位居民的對話繼續交代。
+- agent 派出去的**子 agent** 也是居民，個子比較小，跟在主 agent 的建築附近。
 
 Matrix 直接讀本機已有的 session 紀錄，不會改動你的專案。
 
@@ -46,7 +48,8 @@ npm run demo
 | 滾輪 | 縮放 |
 | `Q`／`E`，或 ⟲ ⟳ | 以市政府為軸把地圖轉 90 度，被高樓擋住的建築轉個方向就看得到 |
 | 點建築 | 專案資訊與住在裡面的 agent |
-| 點居民 | agent 的平台、模型、狀態與對話 |
+| 點居民 | agent 的平台、模型、狀態與對話，下方可以接著交代下一步 |
+| 面板右上角的 ⤢ | 把面板展開到接近全畫面，再按一次縮回 |
 | 點市政府 | 全城概況、接入的平台、正在工作的居民 |
 | 「時間」按鈕 | 自動（跟著電腦時間）／白天／夜晚 |
 | 「English」／「中文」按鈕 | 切換介面語言 |
@@ -152,10 +155,28 @@ Claude Code 的權限請求是透過 `PermissionRequest` hook 送到 Matrix。�
 
 其他平台也能用同一張辦公桌：對 `POST /api/hook/permission` 送出 `{"session_id", "cwd", "tool_name", "tool_input"}`，回應會等到你做出決定才回傳，內容是 `{"decision": "allow" | "deny" | "pass", "message"}`。
 
+## 交辦任務給 agent
+
+在畫面上可以直接叫 agent 做事，目前支援 Claude Code：
+
+- **派新居民**：點一棟建築，在「交辦新任務」寫下要做的事。Matrix 會在那個專案的資料夾啟動一個新的 Claude Code session。
+- **接著講**：點一位居民，在對話下方輸入，會接續那個 session 的對話。它正在工作時不能交辦，避免兩邊同時寫同一段對話。
+- 進度與結果顯示在左邊市長辦公桌的「交辦的任務」，可以隨時按「停止」。同時最多 3 個任務，單一任務最長 30 分鐘。
+
+要先知道的事：
+
+- 需要這台電腦裝了 `claude` 指令，而且**指令本身已經登入**（在終端機執行 `claude`，用 `/login` 登入）。只登入桌面版 app 不算。
+- Matrix 是用 `claude -p` 啟動 agent，**權限模式是 Claude Code 的預設值，Matrix 不會替它放寬**。需要權限的動作（改檔案、跑指令）會走原本的審批：有啟用下面的市長審批，請求就會送到市長辦公桌；沒有啟用的話會被直接擋下，任務卡片上會顯示被擋了幾個動作。
+- 交辦只能在執行 Matrix 的這台電腦上做。從區域網路連進來的裝置只能看。
+- 子 agent 不能直接交辦，請交辦給派出它的主 agent。Codex CLI、Gemini CLI 目前只能看、不能交辦。
+
+> 這個功能在示範模式與真實的 `claude` 指令上都跑過，但開發時這台電腦的 `claude` 指令沒有登入，所以驗證到的是「啟動、讀到 session、把登入失敗顯示出來」。登入之後真的讓 agent 做完一件事，還沒有驗證過。
+
 ## 隱私與安全
 
 - 伺服器預設只綁定 `127.0.0.1`，並拒絕來自其他網站的請求。
-- 對 session 紀錄只讀不寫，資料不會離開這台電腦。
+- Matrix 自己對 session 紀錄只讀不寫。交辦任務時，紀錄是由 Claude Code 自己寫的。
+- Matrix 不會把資料送到別的地方。交辦任務時 Claude Code 會照它平常的方式連線。
 - 對話內容可能包含機密，分享螢幕或截圖前請留意。
 
 ## 讓區域網路上的其他裝置觀看
@@ -185,6 +206,9 @@ npm run lan
 | `CODEX_HOME` | `~/.codex` | Codex CLI 的資料夾 |
 | `GEMINI_HOME` | `~/.gemini` | Gemini CLI 的資料夾 |
 | `MATRIX_DEMO` | 未設定 | 設為 `1` 使用示範資料 |
+| `MATRIX_CLAUDE_BIN` | `claude` | 交辦任務時用來啟動 Claude Code 的指令 |
+| `MATRIX_LAN` | 未設定 | 設為 `1` 開啟區域網路模式（等同 `npm run lan`） |
+| `MATRIX_PASSWORD` | 每次啟動隨機產生 | 區域網路模式的密碼 |
 
 ## 專案結構
 
@@ -192,6 +216,7 @@ npm run lan
 server/index.js          本機伺服器、API 與審批佇列
 server/city.js           把各平台的 session 整理成一座城市
 server/providers/        每個平台一個讀取程式（claude、codex、gemini、ingest）
+server/dispatch.js       交辦任務：啟動 agent 的 CLI、追蹤進度
 server/demo.js           示範資料
 hooks/matrix-approve.js  Claude Code 的 PermissionRequest hook
 public/                  城市畫面（Canvas 2D，無圖檔、無建置步驟）
@@ -199,7 +224,6 @@ public/                  城市畫面（Canvas 2D，無圖檔、無建置步驟�
 
 ## 還沒做的
 
-- 子 agent（subagent）還不會顯示成獨立的居民。
-- Codex CLI 與 Gemini CLI 的讀取程式還沒有在真實安裝上驗證。
-- 不能在畫面上直接回覆 agent 或指派新任務。
-- 原始碼裡的註解是中文。
+- Codex CLI 與 Gemini CLI 的讀取程式還沒有在真實安裝上驗證（開發用的電腦沒有裝這兩個工具），也還不能交辦任務給它們。
+- 交辦任務還沒有在已登入的 `claude` 指令上從頭到尾驗證過。
+- 市長審批的 hook 還沒有在真實的權限請求上驗證過。

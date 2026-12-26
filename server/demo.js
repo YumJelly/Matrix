@@ -1,5 +1,5 @@
 'use strict';
-// 示範資料：MATRIX_DEMO=1 時使用，不讀取任何真實 session。
+// Demo data: used when MATRIX_DEMO=1, without reading any real sessions.
 
 const NAMES = [
   ['web-shop', 'office', 14, 'claude'],
@@ -37,6 +37,7 @@ function scanCity() {
         key: `${provider}:demo-${i}-${k}`,
         id: `demo-${i}-${k}`,
         provider,
+        parent: null,
         agent: AGENT[provider],
         title: TITLES[seed % 5],
         agentName: null,
@@ -45,6 +46,23 @@ function scanCity() {
         activity: status === 'working' ? { kind: 'tool', name: TOOLS[seed % 5], detail: 'npm test' } : { kind: 'text' },
         lastActive: now - age,
         status,
+      });
+    }
+    // A working Claude Code session with two subagents
+    if (provider === 'claude' && sessions[0].status === 'working' && i % 2 === 0) {
+      [['Explore', 'Find where sessions are stored'], ['general-purpose', 'Run the test suite']].forEach(([type, title], k) => {
+        sessions.push({
+          ...sessions[0],
+          key: `claude:demo-${i}-0.sub${k}`,
+          id: `demo-${i}-0.sub${k}`,
+          parent: sessions[0].key,
+          title,
+          agentName: type,
+          model: 'claude-haiku-5-5',
+          activity: { kind: 'tool', name: k ? 'Bash' : 'Grep', detail: k ? 'npm test' : 'sessions' },
+          status: k ? 'working' : 'idle',
+          lastActive: now - (k ? 3e3 : 2e5),
+        });
       });
     }
     const id = 'p' + String(i).padStart(12, '0');
@@ -100,4 +118,13 @@ function archive(id, flag) {
   return true;
 }
 
-module.exports = { scanCity, getSession, rename, archive, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };
+function target(projectId, sessionKey) {
+  const p = scanCity().projects.find((x) => x.id === projectId);
+  if (!p) return null;
+  const base = { projectId: p.id, projectName: p.name, cwd: p.cwd };
+  if (!sessionKey) return { ...base, provider: 'claude', sessionId: null, sessionKey: null, status: null };
+  const s = p.sessions.find((x) => x.key === sessionKey);
+  return s ? { ...base, provider: s.parent ? 'subagent' : s.provider, sessionId: s.id, sessionKey: s.key, status: s.status } : null;
+}
+
+module.exports = { target, scanCity, getSession, rename, archive, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };

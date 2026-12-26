@@ -1,9 +1,9 @@
-// 居民：每個 agent session 是一位 NPC，依照真實狀態過日子。
-//   working  → 站在自家門口工作
-//   idle     → 在附近街道散步
-//   resting  → 待在家附近，偶爾走動
-//   有待審批 → 走到市政府門口等市長
-//   夜晚     → 沒在工作的人回家睡覺
+// Residents: each agent session is an NPC that lives its day according to its real status.
+//   working  → works standing at its own front door
+//   idle     → strolls the nearby streets
+//   resting  → stays near home, moving now and then
+//   awaiting approval → walks to the City Hall entrance and waits for the mayor
+//   night    → those not working go home to sleep
 
 import { hash, rand01, route, PITCH } from './city.js';
 import { t } from './i18n.js';
@@ -19,7 +19,7 @@ export class Npc {
     this.shirt = SHIRTS[this.seed % SHIRTS.length];
     this.hair = HAIR[(this.seed >>> 4) % HAIR.length];
     this.skin = SKIN[(this.seed >>> 8) % SKIN.length];
-    this.slot = (rand01(this.seed) - 0.5) * 1.2; // 門口的站位，避免疊在一起
+    this.slot = (rand01(this.seed) - 0.5) * 1.2; // standing spot at the door, to avoid overlapping
     this.pos = { x: lot.door.x + this.slot, y: lot.door.y };
     this.path = [];
     this.mode = null;
@@ -86,14 +86,14 @@ export class Npc {
 
     this.walking = false;
     if (mode === 'sleep') {
-      this.hidden = true; // 進屋睡覺
+      this.hidden = true; // goes indoors to sleep
     } else if ((mode === 'wander' || mode === 'rest') && now > this.pauseUntil) {
       const r = rand01(this.seed + ++this.steps);
       const r2 = rand01(this.seed + ++this.steps);
       const reach = mode === 'wander' ? 5 : 1.5;
       const home = this.home(lot);
       const target = { x: home.x + (r - 0.5) * 2 * reach, y: home.y };
-      if (mode === 'wander' && r2 < 0.35) target.y += r2 < 0.17 ? PITCH : -PITCH; // 繞到隔壁街
+      if (mode === 'wander' && r2 < 0.35) target.y += r2 < 0.17 ? PITCH : -PITCH; // detour to the next street over
       target.x = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.x));
       target.y = Math.max(env.min + 0.5, Math.min(env.max + 0.5, target.y));
       this.goTo(target);

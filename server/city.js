@@ -1,6 +1,6 @@
 'use strict';
-// 把各個 provider 回報的 session 整理成一座城市：
-// 同一個工作資料夾的 session（不管來自哪個平台）住在同一棟建築裡。
+// Arranges the sessions reported by each provider into a city:
+// sessions in the same working folder (whichever platform they come from) live in the same building.
 
 const fs = require('fs');
 const path = require('path');
@@ -17,11 +17,12 @@ const WORKING_MS = 90 * 1000;
 const IDLE_MS = 30 * 60 * 1000;
 const RESTING_MS = 24 * 60 * 60 * 1000;
 const LISTED = 30;
-const NAMES_FILE = path.join(HOME, 'names.json'); // 使用者取的建築名稱
-const ARCHIVE_FILE = path.join(HOME, 'archived.json'); // 已拆除的建築：id -> 拆除時間
-const LOTS_FILE = path.join(HOME, 'lots.json'); // 每棟建築佔用的地塊編號
+const NAMES_FILE = path.join(HOME, 'names.json'); // building names chosen by the user
+const ARCHIVE_FILE = path.join(HOME, 'archived.json'); // demolished buildings: id -> time of demolition
+const LOTS_FILE = path.join(HOME, 'lots.json'); // lot number occupied by each building
 
 let refs = new Map(); // session key -> { provider, ref }
+let lastProjects = []; // buildings found by the latest scan, used to look up the folder when handing out a task
 
 function statusOf(lastActive, now) {
   const age = now - lastActive;
@@ -31,7 +32,7 @@ function statusOf(lastActive, now) {
   return 'asleep';
 }
 
-// 依紀錄總量與 session 數量決定建築等級
+// Building tier is decided by the total amount of history and the number of sessions
 function tierOf(bytes, sessions) {
   const score = bytes / (1024 * 1024) + sessions * 0.5;
   if (score < 2) return 'hut';
@@ -42,11 +43,11 @@ function tierOf(bytes, sessions) {
 
 function normCwd(cwd) {
   let s = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
-  if (/^[a-z]:/i.test(s)) s = s.toLowerCase(); // Windows 路徑不分大小寫
+  if (/^[a-z]:/i.test(s)) s = s.toLowerCase(); // Windows paths are case-insensitive
   return s;
 }
 
-// 資料夾名稱是不是機器產生的（看了也不知道是什麼）
+// Whether the folder name is machine-generated (meaningless to a reader)
 function isGenerated(name) {
   return (
     /^scratch-\d{4}-\d{2}-\d{2}/.test(name) ||
@@ -61,7 +62,7 @@ function firstLine(s) {
   return clip(String(s).split('\n')[0].trim(), 28);
 }
 
-// 建築名稱：使用者改的名字 > 看得懂的資料夾名稱 > 最近一次對話的標題
+// Building name: the user's own name > a readable folder name > the title of the latest conversation
 function nameOf(cwd, sessions, override) {
   if (override) return { name: override, named: 'custom' };
   const base = cwd ? path.basename(cwd.replace(/[\\/]+$/, '')) : '';
@@ -99,7 +100,7 @@ function rename(projectId, name) {
   return true;
 }
 
-// 拆除或重建一棟建築。拆除只是把它從城市裡收起來，session 紀錄完全不動。
+// Demolish or rebuild a building. Demolishing only puts it away from the city; the session records are left untouched.
 function archive(projectId, flag) {
   if (!/^p[0-9a-f]{12}$/.test(projectId)) return false;
   const archived = readJson(ARCHIVE_FILE);
@@ -107,7 +108,7 @@ function archive(projectId, flag) {
     archived[projectId] = Date.now();
     const lots = readJson(LOTS_FILE);
     if (projectId in lots) {
-      delete lots[projectId]; // 把地讓出來給之後的新建築
+      delete lots[projectId]; // free the lot for a future new building
       writeJson(LOTS_FILE, lots);
     }
   } else delete archived[projectId];
@@ -142,6 +143,7 @@ async function scanCity() {
   for (const g of groups.values()) {
     g.sessions.sort((a, b) => b.lastActive - a.lastActive);
     const id = 'p' + crypto.createHash('sha1').update(g.key).digest('hex').slice(0, 12);
+    const own = g.sessions.filter((s) => !s.parent).length; // subagents do not count toward the session count
     let bytes = 0;
     let firstSeen = Infinity;
     for (const s of g.sessions) {
@@ -154,16 +156,17 @@ async function scanCity() {
       name,
       named,
       cwd: g.cwd,
-      sessionCount: g.sessions.length,
+      sessionCount: own,
       bytes,
       firstSeen,
       lastActive: g.sessions[0].lastActive,
-      tier: tierOf(bytes, g.sessions.length),
+      tier: tierOf(bytes, own),
       agents: [...new Set(g.sessions.map(labelOf))],
       sessions: g.sessions.slice(0, LISTED).map((s) => ({
         key: s.key,
         id: s.id,
         provider: s.provider,
+        parent: s.parent ? s.provider + ':' + s.parent : null, // subagent: the main agent's key
         agent: labelOf(s),
         title: s.title || null,
         agentName: s.agentName || null,
@@ -175,7 +178,7 @@ async function scanCity() {
       })),
     });
   }
-  // 名稱相同的資料夾，補上上一層資料夾的名稱來區分
+  // For folders with the same name, add the parent folder name to tell them apart
   const seen = new Map();
   for (const p of projects) seen.set(p.name, (seen.get(p.name) || 0) + 1);
   for (const p of projects) {
@@ -186,7 +189,7 @@ async function scanCity() {
   }
   projects.sort((a, b) => a.firstSeen - b.firstSeen || a.id.localeCompare(b.id));
 
-  // 已拆除的建築不出現在城市裡。拆除之後如果那個專案又有新的活動，代表它又開工了，自動蓋回來。
+  // Demolished buildings do not appear in the city. If the project sees new activity after demolition, work has resumed, so it is rebuilt automatically.
   const archived = readJson(ARCHIVE_FILE);
   const visible = [];
   const demolished = [];
@@ -204,7 +207,7 @@ async function scanCity() {
   }
   if (archiveChanged) writeJson(ARCHIVE_FILE, archived);
 
-  // 每棟建築的地塊固定下來：拆掉一棟不會讓其他建築搬家，新建築會先補進空地。
+  // Each building's lot is fixed: demolishing one does not make the others move, and new buildings fill the empty lots first.
   const lots = readJson(LOTS_FILE);
   const used = new Set(Object.values(lots));
   let lotsChanged = false;
@@ -228,6 +231,7 @@ async function scanCity() {
   }
   agents.sort((a, b) => b.lastActive - a.lastActive);
 
+  lastProjects = visible;
   return {
     now,
     projects: visible,
@@ -246,4 +250,23 @@ async function getSession(key, limit = 60) {
   return { key, lastActive: data.lastActive, truncated: data.truncated, messages: data.messages.slice(-limit) };
 }
 
-module.exports = { scanCity, getSession, rename, archive, ingest: ingest.append, describe: () => providers.map((p) => `${p.label}: ${p.root}`) };
+// Target of a task: a building (starts a new session), or one of its sessions (continues its conversation)
+async function target(projectId, sessionKey) {
+  if (!lastProjects.length) await scanCity();
+  const p = lastProjects.find((x) => x.id === projectId);
+  if (!p) return null;
+  const base = { projectId: p.id, projectName: p.name, cwd: p.cwd };
+  if (!sessionKey) return { ...base, provider: 'claude', sessionId: null, sessionKey: null, status: null };
+  const s = p.sessions.find((x) => x.key === sessionKey);
+  if (!s) return null;
+  if (s.parent) return { ...base, provider: 'subagent', sessionId: s.id, sessionKey: s.key, status: s.status }; // subagents cannot be given tasks directly
+  // The status is recomputed from the current time rather than taken from the last scan
+  const hit = refs.get(s.key);
+  let lastActive = s.lastActive;
+  try {
+    if (hit && typeof hit.ref === 'string') lastActive = fs.statSync(hit.ref).mtimeMs;
+  } catch {}
+  return { ...base, provider: s.provider, sessionId: s.id, sessionKey: s.key, status: statusOf(lastActive, Date.now()) };
+}
+
+module.exports = { target, scanCity, getSession, rename, archive, ingest: ingest.append, describe: () => providers.map((p) => `${p.label}: ${p.root}`) };

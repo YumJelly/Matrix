@@ -1,5 +1,5 @@
 'use strict';
-// 各個 provider 共用的小工具。
+// Small helpers shared by the providers.
 
 const fs = require('fs');
 const fsp = fs.promises;
@@ -11,7 +11,7 @@ const TAIL_BYTES = 768 * 1024;
 const DETAIL_TAIL_BYTES = 3 * 1024 * 1024;
 const MAX_TEXT = 6000;
 
-// Matrix 自己的資料（建築改名、通用接入的紀錄）放在這裡
+// Matrix's own data (building names, generic ingest records) lives here
 const HOME = process.env.MATRIX_HOME || path.join(os.homedir(), '.matrix');
 
 async function readChunk(file, start, length) {
@@ -32,13 +32,13 @@ function parseLines(text) {
     try {
       out.push(JSON.parse(line));
     } catch {
-      // 區塊邊界切到一半的行，略過
+      // A line cut in half at a chunk boundary: skip it
     }
   }
   return out;
 }
 
-// 讀檔案的開頭與結尾（大檔案不整個讀）
+// Read the start and end of a file (large files are not read in full)
 async function headTail(file, size) {
   if (size <= HEAD_BYTES + TAIL_BYTES) {
     const all = parseLines(await readChunk(file, 0, size));
@@ -55,7 +55,7 @@ async function tailLines(file, size) {
   return { entries: parseLines(await readChunk(file, size - len, len)), truncated: size > len };
 }
 
-// 依檔案的修改時間與大小快取解析結果
+// Cache parsed results by the file's modification time and size
 const caches = new Map();
 async function cached(file, stat, compute) {
   const hit = caches.get(file);

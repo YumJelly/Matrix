@@ -8,7 +8,7 @@ Turn the work of your AI agents into a city.
 
 ![The city by day](docs/en/city-day.jpg)
 
-| At night | Click a building for the project and the agents living in it |
+| At night | Click a building: its agents and subagents, and a box to hand out a task |
 | --- | --- |
 | ![The city at night](docs/en/city-night.jpg) | ![Building panel](docs/en/building-panel.jpg) |
 
@@ -19,6 +19,8 @@ The screenshots use the sample data from `npm run demo`, not real projects.
 - Each **agent** (one session of Claude Code, Codex CLI, Gemini CLI or any agent you connect) is a resident who lives by its real state: working, strolling, resting, going home to sleep at night.
 - **You are the mayor.** When an agent needs permission it walks to City Hall and waits; you approve or deny on screen.
 - Click a building for the project, click a resident to see which agent it is and its full conversation.
+- **Hand out tasks from the city**: send a new Claude Code resident into a building, or continue a resident's conversation.
+- **Subagents** started by an agent are residents too: smaller figures near their parent's building.
 
 Matrix reads the session logs already on your machine. It does not modify your projects.
 
@@ -46,7 +48,8 @@ npm run demo
 | Scroll | Zoom |
 | `Q` / `E`, or ⟲ ⟳ | Rotate the map 90° around City Hall, so a tall building never hides another for good |
 | Click a building | Project details and the agents living there |
-| Click a resident | Agent platform, model, state and conversation |
+| Click a resident | Agent platform, model, state and conversation, with a box below to tell it what to do next |
+| ⤢ at the top right of the panel | Expand the panel to nearly full screen; click again to shrink it |
 | Click City Hall | City overview, connected platforms, residents at work |
 | "Time" button | Auto (follows your clock) / day / night |
 | "中文" / "English" button | Switch the interface language |
@@ -152,10 +155,28 @@ From then on, when an agent needs permission:
 
 Other platforms can use the same desk: `POST /api/hook/permission` with `{"session_id", "cwd", "tool_name", "tool_input"}`. The response is held until you decide and is `{"decision": "allow" | "deny" | "pass", "message"}`.
 
+## Send tasks to agents
+
+You can tell agents what to do from the city. Claude Code is supported for now:
+
+- **Send a new resident**: click a building and write the task under "Hand out a new task". Matrix starts a new Claude Code session in that project's folder.
+- **Continue a conversation**: click a resident and type below its conversation; the same session is resumed. You cannot send to a resident that is working, so two runs never write to the same conversation.
+- Progress and results appear under "Your requests" on the mayor's desk, with a Stop button. Up to 3 tasks run at once, each for at most 30 minutes.
+
+Things to know first:
+
+- The `claude` command must be installed on this computer and **signed in itself** (run `claude` in a terminal and use `/login`). Being signed in to the desktop app is not enough.
+- Matrix starts the agent with `claude -p`. **The permission mode is Claude Code's default; Matrix never loosens it.** Actions that need permission (editing files, running commands) go through the usual approval: with mayor approval enabled (below) the request arrives on the mayor's desk; without it the action is simply blocked, and the task card shows how many actions were blocked.
+- Tasks can only be sent from the computer that runs Matrix. Devices connected over the local network are view-only.
+- A subagent cannot be given tasks directly; send the task to the agent that started it. Codex CLI and Gemini CLI residents can be watched but not given tasks yet.
+
+> This feature was run in demo mode and against the real `claude` command, but the command was not signed in on the development machine. What is verified is starting it, picking up the session and reporting the sign-in failure. A signed-in agent completing a task end to end is not verified yet.
+
 ## Privacy and security
 
 - By default the server binds to `127.0.0.1` only and rejects requests coming from other websites.
-- Session logs are read, never written. Nothing leaves your machine.
+- Matrix itself only reads session logs. When you send a task, the log is written by Claude Code, not by Matrix.
+- Matrix sends nothing anywhere. When you send a task, Claude Code connects the way it normally does.
 - Conversations can contain secrets. Mind this before sharing your screen or a screenshot.
 
 ## Let other devices on your network watch
@@ -185,6 +206,9 @@ It prints the address for other devices (for example `http://192.168.1.20:4317`)
 | `CODEX_HOME` | `~/.codex` | Codex CLI home |
 | `GEMINI_HOME` | `~/.gemini` | Gemini CLI home |
 | `MATRIX_DEMO` | unset | Set to `1` for demo data |
+| `MATRIX_CLAUDE_BIN` | `claude` | Command used to start Claude Code when you send a task |
+| `MATRIX_LAN` | unset | Set to `1` for LAN mode (same as `npm run lan`) |
+| `MATRIX_PASSWORD` | random on every start | Password for LAN mode |
 
 ## Layout
 
@@ -192,6 +216,7 @@ It prints the address for other devices (for example `http://192.168.1.20:4317`)
 server/index.js          Local server, API, approval queue
 server/city.js           Groups sessions from all providers into a city
 server/providers/        One reader per platform (claude, codex, gemini, ingest)
+server/dispatch.js       Sending tasks: starts the agent's CLI and tracks progress
 server/demo.js           Demo data
 hooks/matrix-approve.js  Claude Code PermissionRequest hook
 public/                  The city (Canvas 2D, no image files, no build step)
@@ -199,7 +224,6 @@ public/                  The city (Canvas 2D, no image files, no build step)
 
 ## Not done yet
 
-- Subagents are not shown as separate residents.
-- Codex CLI and Gemini CLI readers are unverified against real installations.
-- You cannot reply to an agent or assign a new task from the city.
-- Comments in the source code are in Chinese.
+- Codex CLI and Gemini CLI readers are unverified against real installations (neither tool is installed on the development machine), and tasks cannot be sent to them yet.
+- Sending a task has not been verified end to end with a signed-in `claude` command.
+- The mayor-approval hook has not been verified against a real permission request.
