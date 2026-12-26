@@ -24,6 +24,7 @@ const TOOLS = ['Bash', 'Edit', 'Read', 'Grep', 'Write'];
 const start = Date.now();
 const renamed = {};
 const archived = {};
+const sentHome = new Set(); // residents told to stop waiting
 
 function scanCity() {
   const now = Date.now();
@@ -46,7 +47,7 @@ function scanCity() {
         entrypoint: null,
         activity: status === 'working' ? { kind: 'tool', name: TOOLS[seed % 5], detail: 'npm test' } : { kind: 'text' },
         lastActive: now - age,
-        attention: k === 0 && status === 'idle' ? (i % 3 === 1 ? 'error' : 'question') : null,
+        attention: k === 0 && status === 'idle' && !sentHome.has(`${provider}:demo-${i}-${k}`) ? (i % 3 === 1 ? 'error' : 'question') : null,
         status,
       });
     }
@@ -115,6 +116,12 @@ function rename(id, name) {
   return true;
 }
 
+function sendHome(key) {
+  if (typeof key !== 'string' || !key) return false;
+  sentHome.add(key);
+  return true;
+}
+
 function archive(id, flag) {
   if (flag) archived[id] = Date.now();
   else delete archived[id];
@@ -130,4 +137,4 @@ function target(projectId, sessionKey) {
   return s ? { ...base, provider: s.parent ? 'subagent' : s.provider, sessionId: s.id, sessionKey: s.key, status: s.status } : null;
 }
 
-module.exports = { target, scanCity, getSession, rename, archive, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };
+module.exports = { target, scanCity, getSession, rename, archive, sendHome, ingest: async () => 'demo mode does not accept events', describe: () => ['demo data'] };

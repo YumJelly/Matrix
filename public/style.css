@@ -407,3 +407,12 @@ summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
 .ask-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .ask-options button { padding: 5px 12px; }
 .ask-options button:disabled { opacity: 0.5; cursor: default; }
+
+/* Model picker, and sending a waiting resident home */
+.compose-row .model { margin-left: auto; max-width: 130px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; font-size: 12.5px; }
+.compose-row .model option { color: #111; }
+.compose-row .model + .attach { margin-left: 0; }
+.waiting { display: flex; align-items: stretch; gap: 6px; }
+.waiting .session { flex: 1; min-width: 0; }
+.go-home { flex: none; padding: 4px 10px; font-size: 12.5px; }
+.notice .go-home { margin-left: 8px; }

@@ -19,6 +19,8 @@ const RESTING_MS = 24 * 60 * 60 * 1000;
 const LISTED = 30;
 const NAMES_FILE = path.join(HOME, 'names.json'); // building names chosen by the user
 const ARCHIVE_FILE = path.join(HOME, 'archived.json'); // demolished buildings: id -> time of demolition
+const SENT_HOME_FILE = path.join(HOME, 'sent-home.json'); // residents told to stop waiting: session key -> when
+const STALE_ASK_MS = 6 * 60 * 60 * 1000; // a question nobody answered for this long is over: the resident goes home by itself
 const LOTS_FILE = path.join(HOME, 'lots.json'); // lot number occupied by each building
 
 let refs = new Map(); // session key -> { provider, ref }
@@ -100,6 +102,18 @@ function rename(projectId, name) {
   return true;
 }
 
+// Send a waiting resident home. It only stops the waiting; nothing is written to the agent's records,
+// and if the agent later asks something new it comes back.
+function sendHome(key) {
+  if (typeof key !== 'string' || !key || key.length > 200) return false;
+  const all = readJson(SENT_HOME_FILE);
+  const old = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  for (const k of Object.keys(all)) if (all[k] < old) delete all[k];
+  all[key] = Date.now();
+  writeJson(SENT_HOME_FILE, all);
+  return true;
+}
+
 // Demolish or rebuild a building. Demolishing only puts it away from the city; the session records are left untouched.
 function archive(projectId, flag) {
   if (!/^p[0-9a-f]{12}$/.test(projectId)) return false;
@@ -138,6 +152,9 @@ async function scanCity() {
   refs = nextRefs;
 
   const names = readNames();
+  const sentHome = readJson(SENT_HOME_FILE);
+  // Still waiting on the user? Not once it was sent home (until it does something new), and not for ever.
+  const waitingOf = (s) => (!s.attention || now - s.lastActive > STALE_ASK_MS || (sentHome[s.key] && s.lastActive <= sentHome[s.key]) ? null : s.attention);
   const labelOf = (s) => (s.provider === 'ingest' ? s.source : providers.find((p) => p.id === s.provider).label);
   const projects = [];
   for (const g of groups.values()) {
@@ -175,7 +192,7 @@ async function scanCity() {
         model: s.model || null,
         entrypoint: s.entrypoint || null,
         activity: s.activity || null,
-        attention: s.attention || null, // 'question' | 'error': the agent is waiting on the user
+        attention: waitingOf(s), // 'question' | 'error': the agent is waiting on the user
         lastActive: s.lastActive,
         status: statusOf(s.lastActive, now),
       })),
@@ -272,4 +289,4 @@ async function target(projectId, sessionKey) {
   return { ...base, provider: s.provider, sessionId: s.id, sessionKey: s.key, status: statusOf(lastActive, Date.now()) };
 }
 
-module.exports = { target, scanCity, getSession, rename, archive, ingest: ingest.append, describe: () => providers.map((p) => `${p.label}: ${p.root}`) };
+module.exports = { target, scanCity, getSession, rename, archive, sendHome, ingest: ingest.append, describe: () => providers.map((p) => `${p.label}: ${p.root}`) };

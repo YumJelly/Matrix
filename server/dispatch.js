@@ -69,6 +69,9 @@ const GUIDE = [
 const TERMINAL_ONLY = new Set(['permissions', 'login', 'logout', 'config', 'theme', 'model', 'clear', 'resume', 'exit', 'quit', 'terminal-setup', 'vim', 'ide']);
 let commands = []; // as last reported by an agent
 
+// Models a task may ask for. The short names are Claude Code's own aliases; more can be added with MATRIX_MODELS (comma separated).
+const MODELS = ['opus', 'sonnet', 'haiku', ...String(process.env.MATRIX_MODELS || '').split(',').map((x) => x.trim()).filter((x) => /^[\w.\-[\]]{1,60}$/.test(x))];
+
 const jobs = new Map(); // id -> { info, child, timer }
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -120,8 +123,9 @@ function onEvent(job, e) {
   }
 }
 
-function runClaude(job, target, prompt, images) {
+function runClaude(job, target, prompt, images, model) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--append-system-prompt', GUIDE];
+  if (model) args.push('--model', model);
   if (images.length) args.push('--input-format', 'stream-json'); // pictures can only go in as a structured message
   if (target.sessionId) args.push('--resume', target.sessionId);
   if (MODE !== 'ask') args.push('--permission-mode', MODE);
@@ -186,7 +190,9 @@ function runDemo(job) {
 }
 
 // target: { projectId, projectName, cwd, provider, sessionId, sessionKey, status }; returns { job } or { error }
-function start(target, prompt, demo, images = []) {
+function start(target, prompt, demo, images = [], model = null) {
+  model = typeof model === 'string' && model ? model : null;
+  if (model && !MODELS.includes(model)) return { error: 'bad model' };
   prompt = typeof prompt === 'string' ? prompt.trim() : '';
   if (!prompt) return { error: 'empty' };
   if (prompt.length > MAX_PROMPT) return { error: 'too long' };
@@ -220,13 +226,19 @@ function start(target, prompt, demo, images = []) {
       reply: null,
       error: null,
       denied: 0,
+      model,
     },
     child: null,
   };
   jobs.set(job.info.id, job);
   if (demo) runDemo(job);
-  else runClaude(job, target, prompt, images);
+  else runClaude(job, target, prompt, images, model);
   return { job: job.info };
+}
+
+// The user sent this resident home: its failed tasks stop counting as something to look at
+function dismiss(sessionKey) {
+  for (const j of jobs.values()) if (j.info.sessionKey === sessionKey && j.info.status !== 'running') j.info.dismissed = true;
 }
 
 function stop(id, reason) {
@@ -250,4 +262,4 @@ function stopAll() {
   for (const j of running()) stop(j.info.id);
 }
 
-module.exports = { start, stop, stopAll, list, commands: () => commands, mode: MODE, modeRejected: MODE_OK ? null : wanted };
+module.exports = { start, stop, stopAll, list, dismiss, models: MODELS, commands: () => commands, mode: MODE, modeRejected: MODE_OK ? null : wanted };

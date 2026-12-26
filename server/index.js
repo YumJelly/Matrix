@@ -265,6 +265,7 @@ const REMOTE_COMMANDS = [
   [/^\/api\/project\/archive$/, 'demolish'],
   [/^\/api\/approvals\/[\w-]+$/, 'approve'],
   [/^\/api\/chief$/, 'picture'],
+  [/^\/api\/agent\/home$/, 'home'],
 ];
 
 function deviceLabel(req) {
@@ -478,7 +479,7 @@ async function handle(req, res) {
 
   // Tasks handed out by the mayor
   if (req.method === 'GET' && p === '/api/jobs') {
-    return sendJson(res, 200, { jobs: dispatch.list(), mode: dispatch.mode, commands: dispatch.commands() });
+    return sendJson(res, 200, { jobs: dispatch.list(), mode: dispatch.mode, commands: dispatch.commands(), models: dispatch.models });
   }
 
   // Hand out a task: with a sessionKey it continues that session, without one it starts a new one in that building
@@ -487,8 +488,16 @@ async function handle(req, res) {
     const images = parseImages(body.images);
     if (!images) return sendJson(res, 400, { error: 'bad image' });
     const target = await source.target(String(body.projectId || ''), body.sessionKey ? String(body.sessionKey) : null);
-    const result = dispatch.start(target, body.prompt, DEMO, images);
+    const result = dispatch.start(target, body.prompt, DEMO, images, body.model);
     return result.error ? sendJson(res, 400, { error: result.error }) : sendJson(res, 200, { ok: true, job: result.job });
+  }
+
+  // Send a waiting resident home
+  if (req.method === 'POST' && p === '/api/agent/home') {
+    const body = await readJson(req);
+    const ok = source.sendHome(body.key);
+    if (ok) dispatch.dismiss(body.key);
+    return sendJson(res, ok ? 200 : 400, { ok });
   }
 
   const stopMatch = req.method === 'POST' && p.match(/^\/api\/jobs\/([\w-]+)\/stop$/);

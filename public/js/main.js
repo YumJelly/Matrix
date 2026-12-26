@@ -185,7 +185,7 @@ function updatePetitioners() {
   for (const j of jobs) if (j.sessionKey && (!newest.has(j.sessionKey) || newest.get(j.sessionKey).startedAt < j.startedAt)) newest.set(j.sessionKey, j);
   const busy = new Set();
   for (const j of newest.values()) {
-    if (j.status === 'failed' && Date.now() - j.endedAt < 30 * 60 * 1000) add(j.sessionKey, 'error');
+    if (j.status === 'failed' && !j.dismissed && Date.now() - j.endedAt < 30 * 60 * 1000) add(j.sessionKey, 'error');
     else if (j.status === 'running') busy.add(j.sessionKey);
   }
   for (const a of agents) if (a.attention && !a.parent && !busy.has(a.key)) add(a.key, a.attention);
@@ -193,6 +193,29 @@ function updatePetitioners() {
   for (const [key, npc] of npcMap) npc.reason = reasons.get(key) || null;
   state.pending = approvals.length;
   refreshSessionHead();
+}
+
+// Tell a resident that is waiting at City Hall to go home. It comes back if the agent asks something new.
+function homeButton(key) {
+  return el('button', {
+    class: 'go-home',
+    type: 'button',
+    text: t('home.send'),
+    title: t('home.tip'),
+    onclick: async (e) => {
+      e.stopPropagation();
+      const button = e.currentTarget;
+      button.disabled = true;
+      try {
+        await postJson('/api/agent/home', { key });
+      } catch {
+        button.disabled = false;
+        return;
+      }
+      await Promise.all([pollCity(), pollJobs()]);
+      if (state.selectedBuilding === '__palace__') showPalace();
+    },
+  });
 }
 
 // The status line of the open conversation is redrawn as things change, so it never shows an old error
@@ -223,7 +246,7 @@ function refreshSessionHead() {
         el('button', { type: 'button', text: '← ' + project.name, onclick: () => showProject(project) })
       ),
       act ? el('div', { class: 'muted', text: act }) : null,
-      reason ? el('div', { class: 'notice ' + reason, text: t('attention.' + reason) }) : null,
+      reason ? el('div', { class: 'notice ' + reason }, t('attention.' + reason), homeButton(s.key)) : null,
     ].filter(Boolean)
   );
 }
@@ -419,6 +442,7 @@ async function pollJobs() {
     jobs = data.jobs;
     taskMode = data.mode || 'ask';
     slashCommands = data.commands || [];
+    taskModels = data.models || [];
   } catch {
     return;
   }
@@ -447,6 +471,11 @@ async function pollJobs() {
 
 let sentJob = null; // { id, note }
 let slashCommands = []; // slash commands the agent can run from here, as it last reported them
+let taskModels = []; // models a task may ask for
+const chosenModel = () => {
+  const m = localStorage.getItem('matrix.model') || '';
+  return taskModels.includes(m) ? m : '';
+};
 let taskMode = 'ask'; // how much a task may do without asking; chosen on the host
 const handedOut = new Set(); // tasks whose paper has been handed to a resident
 let jobsPrimed = false;
@@ -564,6 +593,10 @@ function composer(projectId, s) {
     e.preventDefault();
     addPictures(files);
   });
+  // Model: the agent's own default, or one picked here (remembered in this browser)
+  const model = el('select', { class: 'model', title: t('model.tip') }, el('option', { value: '', text: t('model.default') }), ...taskModels.map((m) => el('option', { value: m, text: m })));
+  model.value = chosenModel();
+  model.addEventListener('change', () => localStorage.setItem('matrix.model', model.value));
   // Slash commands: offer the ones the agent can run from here
   const hints = el('div', { class: 'hints' });
   input.addEventListener('input', () => {
@@ -589,7 +622,7 @@ function composer(projectId, s) {
       const res = await fetch('/api/agent/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, sessionKey: s ? s.key : null, prompt: input.value, images: pictures }),
+        body: JSON.stringify({ projectId, sessionKey: s ? s.key : null, prompt: input.value, images: pictures, model: model.value || null }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 403) note.textContent = t('readonly');
@@ -613,7 +646,7 @@ function composer(projectId, s) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
   });
-  return el('div', { class: 'compose' }, hints, thumbs, input, picker, el('div', { class: 'compose-row' }, note, attach, button), el('div', { class: 'muted mode', text: t('mode.' + taskMode) }));
+  return el('div', { class: 'compose' }, hints, thumbs, input, picker, el('div', { class: 'compose-row' }, note, model, attach, button), el('div', { class: 'muted mode', text: t('mode.' + taskMode) }));
 }
 
 // ---- Inspector panel ----
@@ -868,7 +901,20 @@ function showPalace() {
     el('h2', { style: 'margin-top:14px', text: t('hall.sources') }),
     el('div', { class: 'row' }, ...active.map((s) => el('span', { class: 'chip', text: t('hall.sourceCount', s.label, s.sessions) }))),
     waiting.length ? el('h2', { style: 'margin-top:14px', text: t('hall.waiting') }) : null,
-    waiting.length ? el('div', {}, ...waiting.map((a) => sessionButton(a.projectId, a, (npcMap.get(a.key).reason === 'question' ? '？ ' : '！ ') + a.projectName + '｜'))) : null,
+    waiting.length
+      ? el(
+          'div',
+          {},
+          ...waiting.map((a) =>
+            el(
+              'div',
+              { class: 'waiting' },
+              sessionButton(a.projectId, a, (npcMap.get(a.key).reason === 'question' ? '？ ' : '！ ') + a.projectName + '｜'),
+              npcMap.get(a.key).reason === 'approval' ? null : homeButton(a.key)
+            )
+          )
+        )
+      : null,
     el('h2', { style: 'margin-top:14px', text: t('hall.working') }),
     working.length
       ? el('div', {}, ...working.map((a) => sessionButton(a.projectId, a, a.projectName + '｜')))
@@ -945,7 +991,7 @@ function bubbleOf(m, last, key) {
         const res = await fetch('/api/agent/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ projectId: project.id, sessionKey: key, prompt: o }),
+          body: JSON.stringify({ projectId: project.id, sessionKey: key, prompt: o, model: chosenModel() || null }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {

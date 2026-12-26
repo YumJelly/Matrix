@@ -194,7 +194,9 @@ Things to know first:
 - When a task is sent to an existing conversation, its resident runs to City Hall for the new paper (one already waiting there just takes it) and runs home with it to start working.
 - **Pictures**: paste a screenshot into the box, or press "Picture" to pick files, up to 4 at a time. They are shrunk in the browser before they are sent.
 - **Choices**: when the agent needs you to pick, the options become buttons; one click answers. Only the newest question can be answered.
-- **Slash commands**: the ones the agent itself reports it can run (skills, custom commands, `/compact`, `/context` ...) are sent as they are, and typing `/` lists them. Terminal-only ones (`/permissions`, `/login`, `/model`, `/clear` ...) are refused with what to do instead: permissions are decided on the mayor's desk, and to start over you send the building a new task. Switching model cannot be done from here yet.
+- **Slash commands**: the ones the agent itself reports it can run (skills, custom commands, `/compact`, `/context` ...) are sent as they are, and typing `/` lists them. Terminal-only ones (`/permissions`, `/login`, `/model`, `/clear` ...) are refused with what to do instead: permissions are decided on the mayor's desk, and to start over you send the building a new task. To switch model use the model menu under the box.
+- **Model**: the menu under the box picks the model for this task (`opus`, `sonnet`, `haiku`, or the agent's own default); the choice is remembered in this browser. Set `MATRIX_MODELS` at startup to list more.
+- **Sending a resident home**: a resident waiting for you at City Hall (it asked something, or stopped on an error) leaves when you press "Send home" in the City Hall list or on its conversation panel; it comes back if it asks something new. One waiting for an approval cannot be sent home: approve or deny it. A question nobody answers for 6 hours sends the resident home by itself.
 - Tasks go out through the `claude` command on this computer, on whatever account and plan that command is signed in to; Matrix itself carries no API key. If the command is not signed in, or its sign-in expired, the task fails and the task box says why; run `claude` in a terminal, sign in with `/login`, and try again. Signing in to the desktop app does not sign in the command.
 - A building whose folder is not on this computer cannot be given tasks or replies, and its panel says why. The usual cases are a conversation that worked on another machine over SSH, or a temporary folder that has since been deleted.
 - A subagent cannot be given tasks directly; send the task to the agent that started it. Codex CLI and Gemini CLI residents can be watched but not given tasks yet.
@@ -250,6 +252,7 @@ A LAN device is view-only after it logs in. To let it act as well:
 | `MATRIX_DEMO` | unset | Set to `1` for demo data |
 | `MATRIX_CLAUDE_BIN` | `claude` | Command used to start Claude Code when you send a task |
 | `MATRIX_PERMISSION_MODE` | `ask` | How much a task may do without asking: `ask` (everything goes to the desk), `acceptEdits` (file edits go ahead), `auto` (Claude Code's own safety check decides). Set only by the host at startup; neither the page nor a LAN device can change it, and modes that skip checks are not accepted |
+| `MATRIX_MODELS` | (empty) | Extra models to list in the model menu, comma separated (for example full model IDs) |
 | `MATRIX_LAN` | unset | Set to `1` for LAN mode (same as `npm run lan`) |
 | `MATRIX_PASSWORD` | random on every start | Password for LAN mode |
 
