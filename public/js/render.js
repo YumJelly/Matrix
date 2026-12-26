@@ -536,20 +536,20 @@ function drawBuilding(ctx, lot, project, state) {
 // Both stand on their own islands outside the city slab, joined to it by a short bridge, and exist
 // only while a LAN device has control. Commands from that device arrive here: tasks come by train,
 // everything else (rename, demolish, approval) by plane. All coordinates are view coordinates,
-// so the ports stay on the two near sides of the city however the map is turned.
+// so the ports stay behind the city, at the top left and top right of the view, however the map is turned.
 function portsOf(layout) {
-  const M = layout.max + 1;
-  const air = { x0: M + 1.5, x1: M + 5.5, y0: -4, y1: 9 };
-  const rail = { x0: -7, x1: 12, y0: M + 1.5, y1: M + 4.5 };
+  const m = layout.min;
+  const air = { x0: m - 5.5, x1: m - 1.5, y0: -4, y1: 9 }; // top left
+  const rail = { x0: -7, x1: 12, y0: m - 4.5, y1: m - 1.5 }; // top right
   return {
-    M,
     air,
     rail,
-    airBridge: { x0: M, x1: air.x0, y0: 2, y1: 3 },
-    railBridge: { x0: 2, x1: 3, y0: M, y1: rail.y0 },
-    gate: { x: air.x0 + 0.7, y: 2.5 }, // where the demolition crew drives out
-    runwayX: air.x0 + 3.1,
-    trackY: rail.y0 + 2.1,
+    airBridge: { x0: air.x1, x1: m, y0: 2, y1: 3 },
+    railBridge: { x0: 2, x1: 3, y0: rail.y1, y1: m },
+    gate: { x: air.x1 - 0.7, y: 2.5 }, // where the demolition crew drives out
+    bx: air.x1 - 2.2, // the airport buildings stand on the side nearest the city
+    runwayX: air.x0 + 0.9,
+    trackY: rail.y0 + 0.9,
     platformX: 4.5,
   };
 }
@@ -576,7 +576,7 @@ function drawPortGround(ctx, ports, night) {
   slab(ctx, airBridge, '#454a54', night);
   slab(ctx, air, '#7dbd5c', night);
   flat(ctx, air.x0 + 0.25, air.y0 + 0.25, air.x1 - 0.25, air.y1 - 0.25, '#8a8f98', night); // apron
-  flat(ctx, air.x0, 2, air.x0 + 1.4, 3, '#454a54', night); // the road comes in from the bridge
+  flat(ctx, air.x1 - 1.4, 2, air.x1, 3, '#454a54', night); // the road comes in from the bridge
   flat(ctx, runwayX - 0.5, air.y0 + 0.4, runwayX + 0.5, air.y1 - 0.4, '#30343c', night); // runway
   ctx.fillStyle = white;
   ctx.beginPath();
@@ -591,7 +591,7 @@ function drawPortGround(ctx, ports, night) {
   ctx.strokeStyle = line;
   ctx.lineWidth = 1.1;
   ctx.beginPath();
-  for (let x = airBridge.x0 + 0.1; x < air.x0 + 1.2; x += 0.5) {
+  for (let x = air.x1 - 1.2; x < airBridge.x1 - 0.3; x += 0.5) {
     const a = P(x, 2.5);
     const b = P(x + 0.3, 2.5);
     ctx.moveTo(a[0], a[1]);
@@ -613,8 +613,8 @@ function drawPortGround(ctx, ports, night) {
   // Station
   slab(ctx, railBridge, '#454a54', night);
   slab(ctx, rail, '#7dbd5c', night);
-  flat(ctx, 0.4, rail.y0 + 0.25, 8.6, trackY - 0.55, '#cfc7b3', night); // forecourt
-  flat(ctx, 2, rail.y0, 3, rail.y0 + 0.6, '#454a54', night);
+  flat(ctx, 0.4, trackY + 0.55, 8.6, rail.y1 - 0.25, '#cfc7b3', night); // forecourt
+  flat(ctx, 2, rail.y1 - 0.6, 3, rail.y1, '#454a54', night);
   flat(ctx, rail.x0, trackY - 0.42, rail.x1, trackY + 0.42, '#8d8778', night); // ballast
   ctx.strokeStyle = shade('#5c4a3a', night);
   ctx.lineWidth = 1.6;
@@ -636,15 +636,15 @@ function drawPortGround(ctx, ports, night) {
     ctx.lineTo(b[0], b[1]);
   }
   ctx.stroke();
-  flat(ctx, 0.6, trackY - 0.95, 8.4, trackY - 0.5, '#b9b4a6', night); // platform
-  flat(ctx, 0.6, trackY - 0.56, 8.4, trackY - 0.5, night > 0.35 ? '#8a7a3a' : '#f2c94c', null);
+  flat(ctx, 0.6, trackY + 0.5, 8.4, trackY + 0.95, '#b9b4a6', night); // platform
+  flat(ctx, 0.6, trackY + 0.5, 8.4, trackY + 0.56, night > 0.35 ? '#8a7a3a' : '#f2c94c', null);
 }
 
 function drawTerminal(ctx, ports, state) {
   const { night } = state;
   const a = ports.air;
   const o = { seed: 77, working: true, lit: 0.8, cool: 0.5, tick: 0, style: 'glass', floorH: 9, glass: '#5f9ac0' };
-  const term = { x0: a.x0 + 0.5, x1: a.x0 + 1.7, y0: 3.5, y1: 7.6 };
+  const term = { x0: ports.bx + 0.5, x1: ports.bx + 1.7, y0: 3.5, y1: 7.6 };
   box(ctx, term, 0, 20, '#e3e6ea', night);
   facade(ctx, term, 'R', 2, 19, { ...o, cols: 12 }, state);
   facade(ctx, term, 'L', 2, 19, { ...o, cols: 4 }, state);
@@ -655,7 +655,7 @@ function drawTerminal(ctx, ports, state) {
 function drawControlTower(ctx, ports, state) {
   const { night } = state;
   const a = ports.air;
-  const tw = { x0: a.x0 + 0.75, x1: a.x0 + 1.2, y0: 0.5, y1: 0.95 };
+  const tw = { x0: ports.bx + 0.75, x1: ports.bx + 1.2, y0: 0.5, y1: 0.95 };
   box(ctx, tw, 0, 52, '#d5dae0', night);
   box(ctx, grow(tw, 0.12), 52, 62, night > 0.35 ? '#ffe7b0' : '#5f9ac0', night > 0.35 ? 0 : night);
   box(ctx, grow(tw, 0.15), 62, 65, '#7f8996', night);
@@ -665,7 +665,7 @@ function drawControlTower(ctx, ports, state) {
 function drawHangar(ctx, ports, state) {
   const { night } = state;
   const a = ports.air;
-  const h = { x0: a.x0 + 0.5, x1: a.x0 + 1.8, y0: -3.2, y1: -0.9 };
+  const h = { x0: ports.bx + 0.4, x1: ports.bx + 1.7, y0: -3.2, y1: -0.9 };
   box(ctx, h, 0, 15, '#b9c2cc', night);
   ridgeRoof(ctx, grow(h, 0.04), 15, 7, '#6f7f92', night);
   poly(ctx, [P(h.x1, h.y0 + 0.3, 0), P(h.x1, h.y1 - 0.3, 0), P(h.x1, h.y1 - 0.3, 12), P(h.x1, h.y0 + 0.3, 12)], shade('#3b4452', night));
@@ -674,14 +674,14 @@ function drawHangar(ctx, ports, state) {
 function drawStation(ctx, ports, state) {
   const { night } = state;
   const r = ports.rail;
-  const hall = { x0: 3.6, x1: 7.6, y0: r.y0 + 0.4, y1: r.y0 + 1.2 };
+  const hall = { x0: 3.6, x1: 7.6, y0: r.y1 - 1.2, y1: r.y1 - 0.4 };
   box(ctx, hall, 0, 17, '#e8d9b8', night);
   const o = { seed: 31, working: true, lit: 0.75, cool: 0.1, tick: 0, floorH: 8, glass: '#5f86b8' };
   facade(ctx, hall, 'L', 2, 16, { ...o, cols: 12 }, state);
   facade(ctx, hall, 'R', 2, 16, { ...o, cols: 2 }, state);
   ridgeRoof(ctx, grow(hall, 0.06), 17, 8, '#a23f52', night);
   // Clock tower
-  const tw = { x0: 5.3, x1: 5.9, y0: r.y0 + 0.5, y1: r.y0 + 1.1 };
+  const tw = { x0: 5.3, x1: 5.9, y0: r.y1 - 1.1, y1: r.y1 - 0.5 };
   box(ctx, tw, 17, 40, '#e8d9b8', night);
   pyramid(ctx, grow(tw, 0.05), 40, 12, '#a23f52', night);
   const c = P(tw.x0 + 0.3, tw.y1, 33);
@@ -697,13 +697,13 @@ function drawStation(ctx, ports, state) {
   ctx.moveTo(c[0], c[1]);
   ctx.lineTo(c[0] + 1.6, c[1] + 0.6);
   ctx.stroke();
-  return P(5.6, r.y0 + 0.8, 62);
+  return P(5.6, r.y1 - 0.8, 62);
 }
 
-// The platform canopy stands between the hall and the track, so it is drawn after the hall
+// The platform canopy stands between the track and the hall
 function drawCanopy(ctx, ports, state) {
   const { night } = state;
-  const y = ports.trackY - 0.9;
+  const y = ports.trackY + 0.5;
   for (let x = 1.2; x <= 7.8; x += 1.65) box(ctx, { x0: x - 0.04, x1: x + 0.04, y0: y + 0.1, y1: y + 0.18 }, 0, 11, '#59606b', night);
   box(ctx, { x0: 0.8, x1: 8.2, y0: y - 0.05, y1: y + 0.4 }, 11, 12.5, '#3f6f9f', night);
 }
@@ -796,7 +796,7 @@ function drawTrains(ctx, ports, state) {
       poly(ctx, [P(b.x0, b.y1, 5.2), P(b.x1, b.y1, 5.2), P(b.x1, b.y1, 8.2), P(b.x0, b.y1, 8.2)], night > 0.35 && k ? '#ffe7b0' : stripe);
       box(ctx, { x0: b.x0 + 0.03, x1: b.x1 - 0.03, y0: y - 0.17, y1: y + 0.17 }, 10, 11, '#8f98a6', night);
     }
-    if (t >= 3.5 && t < 7.5) label(ctx, ports.platformX, y - 0.7, 30, tr.label);
+    if (t >= 3.5 && t < 7.5) label(ctx, ports.platformX, y, 26, tr.label);
   }
 }
 
@@ -1445,7 +1445,7 @@ export function render(ctx, state) {
     const a = ports.air;
     const r = ports.rail;
     drawables.push({ key: a.x0 - 3, order: 1, port: 'hangar' }, { key: a.x0 + 1, order: 1, port: 'tower' }, { key: a.x0 + 7, order: 1, port: 'terminal' });
-    drawables.push({ key: r.y0 + 6, order: 1, port: 'station' }, { key: r.y0 + 9, order: 1, port: 'canopy' });
+    drawables.push({ key: r.y0, order: 1, port: 'trains' }, { key: r.y0 + 5, order: 1, port: 'canopy' }, { key: r.y0 + 8, order: 1, port: 'station' });
   }
   // Buildings being pulled down, and the crews doing it
   const far = portsOf(layout);
@@ -1484,6 +1484,7 @@ export function render(ctx, state) {
     else if (d.port === 'hangar') drawHangar(ctx, ports, state);
     else if (d.port === 'tower') drawControlTower(ctx, ports, state);
     else if (d.port === 'canopy') drawCanopy(ctx, ports, state);
+    else if (d.port === 'trains') drawTrains(ctx, ports, state);
     else if (d.port === 'terminal') labels.push({ id: '__airport__', project: { name: t('airport.name'), workingCount: 0, tier: 'hut' }, at: drawTerminal(ctx, ports, state) });
     else if (d.port === 'station') labels.push({ id: '__station__', project: { name: t('station.name'), workingCount: 0, tier: 'hut' }, at: drawStation(ctx, ports, state) });
     else if (d.wreck) {
@@ -1519,10 +1520,7 @@ export function render(ctx, state) {
     }
   }
 
-  if (ports) {
-    drawTrains(ctx, ports, state);
-    drawPlanes(ctx, ports, state);
-  }
+  if (ports) drawPlanes(ctx, ports, state);
 
   // Labels are drawn on the top layer, and their text size does not change with zoom
   const fs = 11 / zoom;
