@@ -42,6 +42,16 @@ function hookSettings() {
   });
 }
 
+// How much a task may do without asking. Chosen on the host when Matrix starts (MATRIX_PERMISSION_MODE) and by nobody else:
+//   ask         (default) every action that needs permission waits for the mayor
+//   acceptEdits file edits go ahead; everything else still asks
+//   auto        Claude Code's own safety check decides; what it does not clear still asks or is refused
+// Modes that skip checks altogether are never accepted.
+const MODES = { ask: null, acceptedits: 'acceptEdits', auto: 'auto' };
+const wanted = String(process.env.MATRIX_PERMISSION_MODE || 'ask').toLowerCase();
+const MODE_OK = Object.prototype.hasOwnProperty.call(MODES, wanted);
+const MODE = MODE_OK ? MODES[wanted] || 'ask' : 'ask';
+
 const jobs = new Map(); // id -> { info, child, timer }
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -93,6 +103,7 @@ function onEvent(job, e) {
 function runClaude(job, target, prompt) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
   if (target.sessionId) args.push('--resume', target.sessionId);
+  if (MODE !== 'ask') args.push('--permission-mode', MODE);
   const settings = hookSettings();
   if (settings) args.push('--settings', settings);
   const env = { ...process.env };
@@ -211,4 +222,4 @@ function stopAll() {
   for (const j of running()) stop(j.info.id);
 }
 
-module.exports = { start, stop, stopAll, list };
+module.exports = { start, stop, stopAll, list, mode: MODE, modeRejected: MODE_OK ? null : wanted };

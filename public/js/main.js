@@ -415,7 +415,9 @@ function renderDesk() {
 // ---- Tasks handed out ----
 async function pollJobs() {
   try {
-    jobs = (await getJson('/api/jobs')).jobs;
+    const data = await getJson('/api/jobs');
+    jobs = data.jobs;
+    taskMode = data.mode || 'ask';
   } catch {
     return;
   }
@@ -443,6 +445,7 @@ async function pollJobs() {
 }
 
 let sentJob = null; // { id, note }
+let taskMode = 'ask'; // how much a task may do without asking; chosen on the host
 const handedOut = new Set(); // tasks whose paper has been handed to a resident
 let jobsPrimed = false;
 const jobError = (j) => t(has('job.err.' + j.error) ? 'job.err.' + j.error : 'job.err.exit');
@@ -543,7 +546,7 @@ function composer(projectId, s) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
   });
-  return el('div', { class: 'compose' }, input, el('div', { class: 'compose-row' }, note, button));
+  return el('div', { class: 'compose' }, input, el('div', { class: 'compose-row' }, note, button), el('div', { class: 'muted mode', text: t('mode.' + taskMode) }));
 }
 
 // ---- Inspector panel ----

@@ -246,6 +246,7 @@ A LAN device is view-only after it logs in. To let it act as well:
 | `GEMINI_HOME` | `~/.gemini` | Gemini CLI home |
 | `MATRIX_DEMO` | unset | Set to `1` for demo data |
 | `MATRIX_CLAUDE_BIN` | `claude` | Command used to start Claude Code when you send a task |
+| `MATRIX_PERMISSION_MODE` | `ask` | How much a task may do without asking: `ask` (everything goes to the desk), `acceptEdits` (file edits go ahead), `auto` (Claude Code's own safety check decides). Set only by the host at startup; neither the page nor a LAN device can change it, and modes that skip checks are not accepted |
 | `MATRIX_LAN` | unset | Set to `1` for LAN mode (same as `npm run lan`) |
 | `MATRIX_PASSWORD` | random on every start | Password for LAN mode |
 

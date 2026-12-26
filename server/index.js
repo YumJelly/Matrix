@@ -460,7 +460,7 @@ async function handle(req, res) {
 
   // Tasks handed out by the mayor
   if (req.method === 'GET' && p === '/api/jobs') {
-    return sendJson(res, 200, { jobs: dispatch.list() });
+    return sendJson(res, 200, { jobs: dispatch.list(), mode: dispatch.mode });
   }
 
   // Hand out a task: with a sessionKey it continues that session, without one it starts a new one in that building
@@ -527,6 +527,9 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 
 http.createServer(onRequest).listen(PORT, '127.0.0.1', () => {
   console.log(`Matrix 已啟動：http://127.0.0.1:${PORT}`);
+  if (dispatch.modeRejected) console.log(`  MATRIX_PERMISSION_MODE=${dispatch.modeRejected} 不被接受（只能是 ask、acceptEdits、auto），已改用 ask。`);
+  if (dispatch.mode === 'auto') console.log('  交辦任務的權限模式：auto（由 Claude Code 的安全判斷決定，不會每個動作都問你）');
+  else if (dispatch.mode === 'acceptEdits') console.log('  交辦任務的權限模式：acceptEdits（改檔案不問，其他動作照樣送到市長辦公桌）');
   for (const line of source.describe()) console.log('  ' + line);
   if (!LAN) return;
   if (!LAN_ADDRESSES.length) return console.log('  區域網路模式：找不到私有網段的位址，沒有對外開放。');

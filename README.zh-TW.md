@@ -246,6 +246,7 @@ npm run lan
 | `GEMINI_HOME` | `~/.gemini` | Gemini CLI 的資料夾 |
 | `MATRIX_DEMO` | 未設定 | 設為 `1` 使用示範資料 |
 | `MATRIX_CLAUDE_BIN` | `claude` | 交辦任務時用來啟動 Claude Code 的指令 |
+| `MATRIX_PERMISSION_MODE` | `ask` | 交辦的任務可以不問就做多少：`ask`（每個都送到辦公桌）、`acceptEdits`（改檔案不問）、`auto`（由 Claude Code 的安全判斷決定）。只能在啟動時由主機設定，畫面上與區網裝置都不能改；跳過檢查的模式不接受 |
 | `MATRIX_LAN` | 未設定 | 設為 `1` 開啟區域網路模式（等同 `npm run lan`） |
 | `MATRIX_PASSWORD` | 每次啟動隨機產生 | 區域網路模式的密碼 |
 
