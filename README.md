@@ -100,7 +100,9 @@ To add a reader for another tool's log files, add a file in `server/providers/` 
 
 **Building names.** A building is named after its folder. If the folder name is machine-generated (for example `scratch-2026-10-24-ee7320`), the building is named after its latest conversation instead. Two folders with the same name get their parent folder appended. To choose a name yourself, click the building and press the pencil next to its name (Enter saves, Esc cancels, an empty name goes back to the automatic one); your names are kept in `~/.matrix/names.json`.
 
-**Demolishing.** When a project is finished, click its building and press **Demolish this building** (it asks once more before doing it). This only removes the building from the city: no conversation is deleted and nothing in the project changes. The lot stays empty and the other buildings stay where they are; the next new project is built on the empty lot. A demolished building comes back on its own when its project becomes active again, and you can rebuild it by hand from the City Hall panel.
+**Demolishing.** When a project is finished, click its building and press **Demolish this building** (it asks once more before doing it). This only removes the building from the city: no conversation is deleted and nothing in the project changes. The lot stays empty and the other buildings stay where they are; the next new project is built on the empty lot. A demolished building comes back on its own when its project becomes active again, and you can rebuild it by hand from the City Hall panel. When you press demolish, a crew (bulldozer, crane, truck) drives from City Hall to the building, pulls it down to rubble and clears the lot.
+
+**Looking inside.** Click a building: the top of its panel is a cutaway of the inside, one room per agent, with the subagents it sent out in smaller rooms on the same floor. Working agents sit typing at a desk, idle ones stand, resting ones sit, sleeping ones lie in bed. Click a room to open that conversation.
 
 **More work, more money, a better building.** The building comes from a score: total log size in MB plus half the number of sessions. Click a building to see the "wealth" its project has built up.
 
@@ -126,7 +128,7 @@ A project always gets the same building: colour, setbacks and roof are derived f
 
 | Since last activity | State | Behaviour |
 |---|---|---|
-| under 90 seconds | Working | Stands at the door with a laptop; a bubble shows the tool in use |
+| under 90 seconds | Working | Goes indoors to work. Click the building: the "Inside" cutaway at the top of the panel shows it typing at its desk |
 | under 30 minutes | Idle | Strolls the nearby streets |
 | under 24 hours | Resting | Stays close to home |
 | over 24 hours | Asleep | Not on the street, but listed in the building panel |
@@ -216,7 +218,8 @@ A LAN device is view-only after it logs in. To let it act as well:
 2. On the computer that runs Matrix, a card appears on the mayor's desk with the device's IP and browser. Press "Allow" or "Deny". **Only this computer can make that decision**; a LAN device cannot allow itself or anyone else.
 3. Once allowed, the device can hand out tasks, stop tasks, rename, demolish and rebuild, and **approve or deny agents' permission requests**.
 
-- While any device has control, an **airport** stands at the edge of the city. Every command that device sends lands on the runway as a plane, with a label saying what kind of command it is. The airport disappears when control is taken back.
+- While any device has control, two small islands appear outside the city, each joined to it by a bridge: an **airport** and a **station**. Commands from that device arrive there, with a label saying what kind of command it is: new tasks and stopping a task come by train, renaming, demolishing and approvals come by plane. Both islands disappear when control is taken back.
+- When a LAN device demolishes a building, the crew sets off from the airport after the plane has landed and drives over the bridge to pull the building down.
 - You can press "Take control back" on the mayor's desk at any time. Grants are kept in memory only: restarting Matrix withdraws them all, and devices must ask again.
 - Think before you allow: a device with control can approve agents editing files and running commands on your behalf. The connection is not encrypted, so someone able to eavesdrop on the same network could reuse that device's login. Do this only on a network you trust, for a device you trust.
 

@@ -532,33 +532,76 @@ function drawBuilding(ctx, lot, project, state) {
   return { b: inset(lot, 0.05), top: s.top };
 }
 
-// ---- Airport ----
-// It stands on the empty outer ring of the city while a LAN device has control. Every command that
-// device sends arrives as a plane landing on the runway.
-function airportRect(layout) {
-  return { x0: layout.max - 2, x1: layout.max, y0: -3, y1: 5 };
+// ---- Ports: an airport and a railway station ----
+// Both stand on their own islands outside the city slab, joined to it by a short bridge, and exist
+// only while a LAN device has control. Commands from that device arrive here: tasks come by train,
+// everything else (rename, demolish, approval) by plane. All coordinates are view coordinates,
+// so the ports stay on the two near sides of the city however the map is turned.
+function portsOf(layout) {
+  const M = layout.max + 1;
+  const air = { x0: M + 1.5, x1: M + 5.5, y0: -4, y1: 9 };
+  const rail = { x0: -7, x1: 12, y0: M + 1.5, y1: M + 4.5 };
+  return {
+    M,
+    air,
+    rail,
+    airBridge: { x0: M, x1: air.x0, y0: 2, y1: 3 },
+    railBridge: { x0: 2, x1: 3, y0: M, y1: rail.y0 },
+    gate: { x: air.x0 + 0.7, y: 2.5 }, // where the demolition crew drives out
+    runwayX: air.x0 + 3.1,
+    trackY: rail.y0 + 2.1,
+    platformX: 4.5,
+  };
 }
 
-function drawRunway(ctx, air, night) {
-  const rw = { x0: air.x0 + 1.05, x1: air.x0 + 1.85, y0: air.y0 + 0.1, y1: air.y1 - 0.1 };
-  const c = shade('#33373f', night);
-  poly(ctx, [P(rw.x0, rw.y0), P(rw.x1, rw.y0), P(rw.x1, rw.y1), P(rw.x0, rw.y1)], c, c);
-  ctx.fillStyle = night > 0.35 ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.8)';
+function slab(ctx, r, top, night) {
+  poly(ctx, [P(r.x0, r.y1), P(r.x1, r.y1), P(r.x1, r.y1, -16), P(r.x0, r.y1, -16)], shade('#6f5d49', night));
+  poly(ctx, [P(r.x1, r.y1), P(r.x1, r.y0), P(r.x1, r.y0, -16), P(r.x1, r.y1, -16)], shade('#55473a', night));
+  const c = shade(top, night);
+  poly(ctx, [P(r.x0, r.y0), P(r.x1, r.y0), P(r.x1, r.y1), P(r.x0, r.y1)], c, c);
+}
+
+function flat(ctx, x0, y0, x1, y1, color, night) {
+  const c = night == null ? color : shade(color, night);
+  poly(ctx, [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], c, c);
+}
+
+// The ground of both islands, drawn before anything that stands or drives on them
+function drawPortGround(ctx, ports, night) {
+  const { air, rail, airBridge, railBridge, runwayX, trackY } = ports;
+  const white = night > 0.35 ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.82)';
+  const line = night > 0.35 ? 'rgba(236,200,90,0.3)' : 'rgba(236,200,90,0.85)';
+
+  // Airport
+  slab(ctx, airBridge, '#454a54', night);
+  slab(ctx, air, '#7dbd5c', night);
+  flat(ctx, air.x0 + 0.25, air.y0 + 0.25, air.x1 - 0.25, air.y1 - 0.25, '#8a8f98', night); // apron
+  flat(ctx, air.x0, 2, air.x0 + 1.4, 3, '#454a54', night); // the road comes in from the bridge
+  flat(ctx, runwayX - 0.5, air.y0 + 0.4, runwayX + 0.5, air.y1 - 0.4, '#30343c', night); // runway
+  ctx.fillStyle = white;
   ctx.beginPath();
-  const xm = (rw.x0 + rw.x1) / 2;
-  for (let y = rw.y0 + 0.9; y < rw.y1 - 0.9; y += 0.6) trace(ctx, [P(xm - 0.03, y), P(xm + 0.03, y), P(xm + 0.03, y + 0.32), P(xm - 0.03, y + 0.32)]);
-  for (const y of [rw.y0 + 0.15, rw.y1 - 0.55]) {
-    for (let k = 0; k < 5; k++) {
-      const x = rw.x0 + 0.1 + k * 0.14;
-      trace(ctx, [P(x, y), P(x + 0.07, y), P(x + 0.07, y + 0.4), P(x, y + 0.4)]);
+  for (let y = air.y0 + 1.5; y < air.y1 - 1.6; y += 0.7) trace(ctx, [P(runwayX - 0.035, y), P(runwayX + 0.035, y), P(runwayX + 0.035, y + 0.36), P(runwayX - 0.035, y + 0.36)]);
+  for (const y of [air.y0 + 0.55, air.y1 - 1.05]) {
+    for (let k = 0; k < 6; k++) {
+      const x = runwayX - 0.42 + k * 0.15;
+      trace(ctx, [P(x, y), P(x + 0.08, y), P(x + 0.08, y + 0.5), P(x, y + 0.5)]);
     }
   }
   ctx.fill();
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let x = airBridge.x0 + 0.1; x < air.x0 + 1.2; x += 0.5) {
+    const a = P(x, 2.5);
+    const b = P(x + 0.3, 2.5);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.stroke();
   if (night > 0.35) {
-    // runway edge lights
     ctx.fillStyle = '#ffe9a8';
-    for (let y = rw.y0; y <= rw.y1; y += 0.8) {
-      for (const x of [rw.x0, rw.x1]) {
+    for (let y = air.y0 + 0.4; y <= air.y1 - 0.4; y += 0.8) {
+      for (const x of [runwayX - 0.5, runwayX + 0.5]) {
         const p = P(x, y);
         ctx.beginPath();
         ctx.arc(p[0], p[1], 1.1, 0, Math.PI * 2);
@@ -566,81 +609,324 @@ function drawRunway(ctx, air, night) {
       }
     }
   }
+
+  // Station
+  slab(ctx, railBridge, '#454a54', night);
+  slab(ctx, rail, '#7dbd5c', night);
+  flat(ctx, 0.4, rail.y0 + 0.25, 8.6, trackY - 0.55, '#cfc7b3', night); // forecourt
+  flat(ctx, 2, rail.y0, 3, rail.y0 + 0.6, '#454a54', night);
+  flat(ctx, rail.x0, trackY - 0.42, rail.x1, trackY + 0.42, '#8d8778', night); // ballast
+  ctx.strokeStyle = shade('#5c4a3a', night);
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let x = rail.x0 + 0.15; x < rail.x1; x += 0.3) {
+    const a = P(x, trackY - 0.3);
+    const b = P(x, trackY + 0.3);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = shade('#d5d9de', night);
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (const dy of [-0.2, 0.2]) {
+    const a = P(rail.x0, trackY + dy);
+    const b = P(rail.x1, trackY + dy);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.stroke();
+  flat(ctx, 0.6, trackY - 0.95, 8.4, trackY - 0.5, '#b9b4a6', night); // platform
+  flat(ctx, 0.6, trackY - 0.56, 8.4, trackY - 0.5, night > 0.35 ? '#8a7a3a' : '#f2c94c', null);
 }
 
-function drawAirport(ctx, air, state) {
+function drawTerminal(ctx, ports, state) {
   const { night } = state;
-  const term = { x0: air.x0 + 0.1, x1: air.x0 + 0.72, y0: 0.2, y1: 1.9 };
-  box(ctx, term, 0, 11, '#e3e6ea', night);
+  const a = ports.air;
   const o = { seed: 77, working: true, lit: 0.8, cool: 0.5, tick: 0, style: 'glass', floorH: 9, glass: '#5f9ac0' };
-  facade(ctx, term, 'R', 1.5, 10, { ...o, cols: 7 }, state);
-  facade(ctx, term, 'L', 1.5, 10, { ...o, cols: 3 }, state);
-  box(ctx, grow(term, 0.03), 11, 13, '#8f98a6', night);
-  // Control tower
-  const tw = { x0: air.x0 + 0.24, x1: air.x0 + 0.5, y0: 2.3, y1: 2.56 };
-  box(ctx, tw, 0, 30, '#d5dae0', night);
-  box(ctx, grow(tw, 0.07), 30, 36, night > 0.35 ? '#ffe7b0' : '#5f9ac0', night > 0.35 ? 0 : night);
-  box(ctx, grow(tw, 0.09), 36, 38, '#7f8996', night);
-  beacon(ctx, P((tw.x0 + tw.x1) / 2, (tw.y0 + tw.y1) / 2, 42), state);
-  return P(air.x0 + 0.4, 1.2, 50);
+  const term = { x0: a.x0 + 0.5, x1: a.x0 + 1.7, y0: 3.5, y1: 7.6 };
+  box(ctx, term, 0, 20, '#e3e6ea', night);
+  facade(ctx, term, 'R', 2, 19, { ...o, cols: 12 }, state);
+  facade(ctx, term, 'L', 2, 19, { ...o, cols: 4 }, state);
+  box(ctx, grow(term, 0.05), 20, 23, '#8f98a6', night);
+  return P(term.x0 + 0.6, term.y0 + 2, 46);
 }
 
-function drawPlane(ctx, x, y, z, state, alpha, label) {
+function drawControlTower(ctx, ports, state) {
+  const { night } = state;
+  const a = ports.air;
+  const tw = { x0: a.x0 + 0.75, x1: a.x0 + 1.2, y0: 0.5, y1: 0.95 };
+  box(ctx, tw, 0, 52, '#d5dae0', night);
+  box(ctx, grow(tw, 0.12), 52, 62, night > 0.35 ? '#ffe7b0' : '#5f9ac0', night > 0.35 ? 0 : night);
+  box(ctx, grow(tw, 0.15), 62, 65, '#7f8996', night);
+  beacon(ctx, P((tw.x0 + tw.x1) / 2, (tw.y0 + tw.y1) / 2, 70), state);
+}
+
+function drawHangar(ctx, ports, state) {
+  const { night } = state;
+  const a = ports.air;
+  const h = { x0: a.x0 + 0.5, x1: a.x0 + 1.8, y0: -3.2, y1: -0.9 };
+  box(ctx, h, 0, 15, '#b9c2cc', night);
+  ridgeRoof(ctx, grow(h, 0.04), 15, 7, '#6f7f92', night);
+  poly(ctx, [P(h.x1, h.y0 + 0.3, 0), P(h.x1, h.y1 - 0.3, 0), P(h.x1, h.y1 - 0.3, 12), P(h.x1, h.y0 + 0.3, 12)], shade('#3b4452', night));
+}
+
+function drawStation(ctx, ports, state) {
+  const { night } = state;
+  const r = ports.rail;
+  const hall = { x0: 3.6, x1: 7.6, y0: r.y0 + 0.4, y1: r.y0 + 1.2 };
+  box(ctx, hall, 0, 17, '#e8d9b8', night);
+  const o = { seed: 31, working: true, lit: 0.75, cool: 0.1, tick: 0, floorH: 8, glass: '#5f86b8' };
+  facade(ctx, hall, 'L', 2, 16, { ...o, cols: 12 }, state);
+  facade(ctx, hall, 'R', 2, 16, { ...o, cols: 2 }, state);
+  ridgeRoof(ctx, grow(hall, 0.06), 17, 8, '#a23f52', night);
+  // Clock tower
+  const tw = { x0: 5.3, x1: 5.9, y0: r.y0 + 0.5, y1: r.y0 + 1.1 };
+  box(ctx, tw, 17, 40, '#e8d9b8', night);
+  pyramid(ctx, grow(tw, 0.05), 40, 12, '#a23f52', night);
+  const c = P(tw.x0 + 0.3, tw.y1, 33);
+  ctx.fillStyle = night > 0.35 ? '#fff3c4' : '#ffffff';
+  ctx.beginPath();
+  ctx.arc(c[0], c[1], 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(c[0], c[1]);
+  ctx.lineTo(c[0], c[1] - 2.4);
+  ctx.moveTo(c[0], c[1]);
+  ctx.lineTo(c[0] + 1.6, c[1] + 0.6);
+  ctx.stroke();
+  return P(5.6, r.y0 + 0.8, 62);
+}
+
+// The platform canopy stands between the hall and the track, so it is drawn after the hall
+function drawCanopy(ctx, ports, state) {
+  const { night } = state;
+  const y = ports.trackY - 0.9;
+  for (let x = 1.2; x <= 7.8; x += 1.65) box(ctx, { x0: x - 0.04, x1: x + 0.04, y0: y + 0.1, y1: y + 0.18 }, 0, 11, '#59606b', night);
+  box(ctx, { x0: 0.8, x1: 8.2, y0: y - 0.05, y1: y + 0.4 }, 11, 12.5, '#3f6f9f', night);
+}
+
+function label(ctx, x, y, z, text) {
+  const [bx, by] = P(x, y, z);
+  ctx.font = '600 8px system-ui, "Microsoft JhengHei", sans-serif';
+  const w = ctx.measureText(text).width + 10;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(bx - w / 2, by - 6, w, 12, 4);
+  ctx.fill();
+  poly(ctx, [[bx - 3, by + 5.5], [bx + 3, by + 5.5], [bx, by + 9]], '#ffffff');
+  ctx.fillStyle = '#22263a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx, by + 0.5);
+}
+
+function drawPlane(ctx, x, y, z, state, alpha, text) {
   const { night } = state;
   const g = P(x, y);
   ctx.globalAlpha = alpha * Math.max(0.08, 0.28 - z / 400);
   ctx.fillStyle = '#080c1e';
   ctx.beginPath();
-  ctx.ellipse(g[0], g[1], 16, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(g[0], g[1], 26, 11, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = alpha;
   const wing = shade('#cfd6de', night);
-  poly(ctx, [P(x - 0.44, y - 0.12, z + 2.4), P(x - 0.44, y - 0.02, z + 2.4), P(x - 0.06, y + 0.14, z + 2.4), P(x + 0.06, y + 0.14, z + 2.4), P(x + 0.44, y - 0.02, z + 2.4), P(x + 0.44, y - 0.12, z + 2.4), P(x + 0.06, y - 0.04, z + 2.4), P(x - 0.06, y - 0.04, z + 2.4)], wing);
-  poly(ctx, [P(x - 0.2, y - 0.34, z + 3), P(x - 0.2, y - 0.28, z + 3), P(x + 0.2, y - 0.28, z + 3), P(x + 0.2, y - 0.34, z + 3)], wing);
-  box(ctx, { x0: x - 0.06, x1: x + 0.06, y0: y - 0.34, y1: y + 0.3 }, z + 1, z + 4.2, '#f4f6f8', night);
-  box(ctx, { x0: x - 0.045, x1: x + 0.045, y0: y + 0.3, y1: y + 0.38 }, z + 1.4, z + 3.6, '#dfe4ea', night);
-  box(ctx, { x0: x - 0.015, x1: x + 0.015, y0: y - 0.34, y1: y - 0.2 }, z + 4.2, z + 8.5, '#d9483b', night);
+  const X = (d) => x + d * 1.7;
+  const Y = (d) => y + d * 1.7;
+  poly(ctx, [P(X(-0.44), Y(-0.12), z + 4), P(X(-0.44), Y(-0.02), z + 4), P(X(-0.06), Y(0.14), z + 4), P(X(0.06), Y(0.14), z + 4), P(X(0.44), Y(-0.02), z + 4), P(X(0.44), Y(-0.12), z + 4), P(X(0.06), Y(-0.04), z + 4), P(X(-0.06), Y(-0.04), z + 4)], wing);
+  poly(ctx, [P(X(-0.2), Y(-0.34), z + 5), P(X(-0.2), Y(-0.28), z + 5), P(X(0.2), Y(-0.28), z + 5), P(X(0.2), Y(-0.34), z + 5)], wing);
+  box(ctx, { x0: X(-0.06), x1: X(0.06), y0: Y(-0.34), y1: Y(0.3) }, z + 1.5, z + 7, '#f4f6f8', night);
+  box(ctx, { x0: X(-0.045), x1: X(0.045), y0: Y(0.3), y1: Y(0.38) }, z + 2.2, z + 6, '#dfe4ea', night);
+  box(ctx, { x0: X(-0.015), x1: X(0.015), y0: Y(-0.34), y1: Y(-0.2) }, z + 7, z + 14, '#d9483b', night);
   if (night > 0.35) {
-    const n = P(x, y + 0.4, z + 2.5);
+    const n = P(x, Y(0.4), z + 4);
     ctx.fillStyle = '#fff3c4';
     ctx.beginPath();
-    ctx.arc(n[0], n[1], 1.6, 0, Math.PI * 2);
+    ctx.arc(n[0], n[1], 2, 0, Math.PI * 2);
     ctx.fill();
   }
-  if (label) {
-    const [bx, by0] = P(x, y, z + 20);
-    ctx.font = '600 8px system-ui, "Microsoft JhengHei", sans-serif';
-    const w = ctx.measureText(label).width + 10;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(bx - w / 2, by0 - 6, w, 12, 4);
-    ctx.fill();
-    poly(ctx, [[bx - 3, by0 + 5.5], [bx + 3, by0 + 5.5], [bx, by0 + 9]], '#ffffff');
-    ctx.fillStyle = '#22263a';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, bx, by0 + 0.5);
-  }
+  if (text) label(ctx, x, y, z + 28, text);
   ctx.globalAlpha = 1;
 }
 
 // A plane's whole flight is a function of the time since it was sent: approach, landing roll, stop, fade
-function drawPlanes(ctx, air, state) {
-  const x = air.x0 + 1.45;
+const PLANE_LANDED = 5.8; // seconds until it has stopped
+function drawPlanes(ctx, ports, state) {
+  const a = ports.air;
   for (const p of state.planes) {
     const t = (state.time - p.t0) / 1000;
-    if (t < 0 || t > 10.5) continue;
+    if (t < 0 || t > 12) continue;
     let y;
     let z = 0;
     if (t < 3.2) {
       const k = t / 3.2;
-      y = air.y0 - 9 + (9.6 * k);
-      z = 80 * (1 - k) * (1 - k);
+      y = a.y0 - 11 + 12 * k;
+      z = 95 * (1 - k) * (1 - k);
     } else {
-      const k = Math.min(1, (t - 3.2) / 2.6);
-      y = air.y0 + 0.6 + (air.y1 - 1.6 - (air.y0 + 0.6)) * (1 - (1 - k) * (1 - k));
+      const k = Math.min(1, (t - 3.2) / (PLANE_LANDED - 3.2));
+      y = a.y0 + 1 + (a.y1 - 2.6 - (a.y0 + 1)) * (1 - (1 - k) * (1 - k));
     }
-    drawPlane(ctx, x, y, z, state, t > 9.5 ? Math.max(0, 10.5 - t) : 1, t > 3.2 ? p.label : null);
+    drawPlane(ctx, ports.runwayX, y, z, state, t > 11 ? Math.max(0, 12 - t) : 1, t > 3.2 ? p.label : null);
+  }
+}
+
+// A train rolls in from the left, stops at the platform and leaves to the right
+function drawTrains(ctx, ports, state) {
+  const { night } = state;
+  const r = ports.rail;
+  for (const tr of state.trains) {
+    const t = (state.time - tr.t0) / 1000;
+    if (t < 0 || t > 11) continue;
+    const stop = ports.platformX + 2.4; // where the nose stops
+    let nose;
+    if (t < 3.5) nose = r.x0 - 1 + (stop - (r.x0 - 1)) * (1 - Math.pow(1 - t / 3.5, 2));
+    else if (t < 7.5) nose = stop;
+    else nose = stop + Math.pow((t - 7.5) / 3.5, 2) * (r.x1 + 6 - stop);
+    const y = ports.trackY;
+    // Cars from the back to the front, so the nearer ones cover the farther ones correctly
+    for (let k = 3; k >= 0; k--) {
+      const x1 = nose - k * 1.32;
+      const x0 = x1 - 1.22;
+      if (x1 < r.x0 || x0 > r.x1) continue; // out of sight beyond the ends of the island
+      const b = { x0: Math.max(r.x0, x0), x1: Math.min(r.x1, x1), y0: y - 0.2, y1: y + 0.2 };
+      box(ctx, b, 1.5, 10, k === 0 ? '#d9483b' : '#e9edf1', night);
+      const stripe = shade(k === 0 ? '#f4f6f8' : '#2e6f95', night);
+      poly(ctx, [P(b.x0, b.y1, 5.2), P(b.x1, b.y1, 5.2), P(b.x1, b.y1, 8.2), P(b.x0, b.y1, 8.2)], night > 0.35 && k ? '#ffe7b0' : stripe);
+      box(ctx, { x0: b.x0 + 0.03, x1: b.x1 - 0.03, y0: y - 0.17, y1: y + 0.17 }, 10, 11, '#8f98a6', night);
+    }
+    if (t >= 3.5 && t < 7.5) label(ctx, ports.platformX, y - 0.7, 30, tr.label);
+  }
+}
+
+// ---- Demolition ----
+// A crew drives from the airport (a remote command) or from City Hall (the mayor's own click) to
+// the building, then pulls it down. `d.start` is when the crew sets off.
+const CREW_SPEED = 4.2; // tiles per second
+const TEAR_DOWN = 4; // seconds the building takes to come down
+const RUBBLE = 2.2; // seconds the rubble stays before the lot is cleared
+
+function crewPath(d, lot, hall, ports) {
+  const from = d.from === 'airport' ? ports.gate : { x: hall.x0 + 1, y: hall.y1 + 0.5 };
+  const pts = [from];
+  const add = (x, y) => {
+    const l = pts[pts.length - 1];
+    if (Math.abs(l.x - x) + Math.abs(l.y - y) > 0.01) pts.push({ x, y });
+  };
+  const rx = lot.x0 - 0.5; // the street on the west side of the lot
+  const ry = lot.y1 + 0.5; // the street in front of it
+  add(rx, from.y);
+  add(rx, ry);
+  add(lot.x0 + 1.3, ry);
+  return pts;
+}
+
+function pathLength(pts) {
+  let n = 0;
+  for (let i = 1; i < pts.length; i++) n += Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y);
+  return n;
+}
+
+function pointOn(pts, dist) {
+  let left = Math.max(0, dist);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    if (left <= len || i === pts.length - 1) {
+      const k = len ? Math.min(1, left / len) : 0;
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, axis: a.x === b.x ? 1 : 0, dir: Math.sign(a.x === b.x ? b.y - a.y : b.x - a.x) || 1 };
+    }
+    left -= len;
+  }
+  return { ...pts[0], axis: 0, dir: 1 };
+}
+
+// Where a demolition stands right now
+function demolitionPhase(d, lot, hall, ports, time) {
+  const pts = crewPath(d, lot, hall, ports);
+  const travel = pathLength(pts) / CREW_SPEED;
+  const t = (time - d.start) / 1000;
+  return { pts, travel, t, collapse: Math.max(0, Math.min(1, (t - travel - 0.4) / TEAR_DOWN)), done: t > travel + 0.4 + TEAR_DOWN + RUBBLE };
+}
+
+const CREW = [
+  { color: '#f2b632', kind: 'dozer' },
+  { color: '#e07b39', kind: 'crane' },
+  { color: '#d9c23a', kind: 'truck' },
+];
+
+function drawCrewVehicle(ctx, v, kind, color, state) {
+  const { night } = state;
+  drawCar(ctx, { x: v.x, y: v.y, axis: v.axis, dir: v.dir, color }, night);
+  const fx = v.axis ? 0 : v.dir;
+  const fy = v.axis ? v.dir : 0;
+  if (kind === 'dozer') {
+    // blade across the front
+    const cx = v.x + fx * 0.3;
+    const cy = v.y + fy * 0.3;
+    box(ctx, v.axis ? { x0: cx - 0.14, x1: cx + 0.14, y0: cy - 0.03, y1: cy + 0.03 } : { x0: cx - 0.03, x1: cx + 0.03, y0: cy - 0.14, y1: cy + 0.14 }, 0.5, 5, '#8f98a6', night);
+  } else if (kind === 'crane') {
+    // boom with a wrecking ball that swings while the building comes down
+    const a = P(v.x, v.y, 7.5);
+    const swing = v.working ? Math.sin(state.time / 260) * 0.22 : 0;
+    const tip = P(v.x + fx * 0.5 + (v.working ? v.aimX : 0) * 0.35, v.y + fy * 0.5 + (v.working ? v.aimY : 0) * 0.35, 30);
+    ctx.strokeStyle = shade('#3b4452', night);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(tip[0], tip[1]);
+    ctx.stroke();
+    const ball = [tip[0] + swing * 30, tip[1] + 13 - Math.abs(swing) * 6];
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(tip[0], tip[1]);
+    ctx.lineTo(ball[0], ball[1]);
+    ctx.stroke();
+    ctx.fillStyle = shade('#2b2f38', night);
+    ctx.beginPath();
+    ctx.arc(ball[0], ball[1], 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const cx = v.x - fx * 0.08;
+    const cy = v.y - fy * 0.08;
+    box(ctx, v.axis ? { x0: cx - 0.09, x1: cx + 0.09, y0: cy - 0.16, y1: cy + 0.16 } : { x0: cx - 0.16, x1: cx + 0.16, y0: cy - 0.09, y1: cy + 0.09 }, 4.5, 7, '#7a5a3a', night);
+  }
+  // amber warning light
+  if (Math.floor(state.time / 300) % 2) {
+    const l = P(v.x, v.y, 9.5);
+    ctx.fillStyle = '#ffb703';
+    ctx.beginPath();
+    ctx.arc(l[0], l[1], 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Dust and rubble over a lot while its building comes down
+function drawDust(ctx, lot, collapse, top, state) {
+  if (collapse <= 0) return;
+  const fade = collapse < 1 ? 1 : 0.6;
+  for (let i = 0; i < 16; i++) {
+    const life = (state.time / 1400 + i * 0.37) % 1;
+    const x = lot.x0 + rand01(i * 13 + 5) * 2;
+    const y = lot.y0 + rand01(i * 29 + 3) * 2;
+    const [px, py] = P(x, y, life * (16 + top * 0.25 * (1 - collapse)));
+    ctx.globalAlpha = (1 - life) * 0.55 * fade;
+    ctx.fillStyle = state.night > 0.35 ? '#7d7a86' : '#d8cfc0';
+    ctx.beginPath();
+    ctx.arc(px, py, 5 + life * 9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (collapse > 0.25) {
+    const n = Math.round(collapse * 9);
+    for (let i = 0; i < n; i++) {
+      const x = lot.x0 + 0.2 + rand01(i * 7 + 1) * 1.4;
+      const y = lot.y0 + 0.2 + rand01(i * 11 + 2) * 1.4;
+      const s = 0.12 + rand01(i * 5) * 0.2;
+      box(ctx, { x0: x, x1: x + s, y0: y, y1: y + s }, 0, 2 + rand01(i * 3) * 5, ['#9a8f80', '#b0a595', '#7d7468'][i % 3], state.night);
+    }
   }
 }
 
@@ -1011,6 +1297,7 @@ export function render(ctx, state) {
   mark(layout.palace);
   for (const lot of layout.plaza) mark(lot, plaza);
   for (const p of state.projects) mark(p.lot, specOf(p).lawn ? lawn : occupied);
+  for (const d of state.demolitions) mark(d.project.lot);
 
   // The whole city is one slab with thickness
   const M = layout.max + 1;
@@ -1018,7 +1305,8 @@ export function render(ctx, state) {
   poly(ctx, [P(m, M), P(M, M), P(M, M, -16), P(m, M, -16)], shade('#6f5d49', night));
   poly(ctx, [P(M, M), P(M, m), P(M, m, -16), P(M, M, -16)], shade('#55473a', night));
 
-  const air = state.airport ? airportRect(layout) : null;
+  const ports = state.airport ? portsOf(layout) : null;
+  const hall = V(layout.palace);
   const drawables = [];
   const dashes = [];
   const walks = [];
@@ -1035,8 +1323,7 @@ export function render(ctx, state) {
       const rx = m3(tx) === 2;
       const ry = m3(ty) === 2;
       const s = hash(wkey);
-      if (air && tx >= air.x0 && tx < air.x1 && ty >= air.y0 && ty < air.y1) color = (tx + ty) % 2 ? '#8b9099' : '#868b94'; // airport apron
-      else if (rx && ry) {
+      if (rx && ry) {
         color = '#40454e';
         // The four corners of an intersection are sidewalk
         walks.push(rect(tx, ty, tx + SW, ty + SW), rect(tx + 1 - SW, ty, tx + 1, ty + SW), rect(tx, ty + 1 - SW, tx + SW, ty + 1), rect(tx + 1 - SW, ty + 1 - SW, tx + 1, ty + 1));
@@ -1102,7 +1389,7 @@ export function render(ctx, state) {
   ctx.strokeStyle = night > 0.35 ? 'rgba(236,200,90,0.3)' : 'rgba(236,200,90,0.85)';
   ctx.stroke();
 
-  if (air) drawRunway(ctx, air, night);
+  if (ports) drawPortGround(ctx, ports, night);
 
   // Building shadows, cast on the ground to the north-east. Drawn in two layers so the edge is not too hard.
   ctx.fillStyle = `rgba(8,12,30,${0.15 - night * 0.07})`;
@@ -1146,7 +1433,6 @@ export function render(ctx, state) {
     }
   }
 
-  const hall = V(layout.palace);
   drawables.push({ key: hall.sortKey, order: 1, palace: true, lot: hall });
   for (const p of state.projects) {
     const lot = V(p.lot);
@@ -1155,7 +1441,31 @@ export function render(ctx, state) {
   for (let a = layout.min; a <= layout.max; a += PITCH) {
     for (let b = layout.min; b <= layout.max; b += PITCH) drawables.push({ key: a + b, order: 0, lamp: [a + 0.09, b + 0.91] });
   }
-  if (air) drawables.push({ key: air.x0 + 0.75 + 2.6, order: 1, airport: true });
+  if (ports) {
+    const a = ports.air;
+    const r = ports.rail;
+    drawables.push({ key: a.x0 - 3, order: 1, port: 'hangar' }, { key: a.x0 + 1, order: 1, port: 'tower' }, { key: a.x0 + 7, order: 1, port: 'terminal' });
+    drawables.push({ key: r.y0 + 6, order: 1, port: 'station' }, { key: r.y0 + 9, order: 1, port: 'canopy' });
+  }
+  // Buildings being pulled down, and the crews doing it
+  const far = portsOf(layout);
+  for (const d of state.demolitions) {
+    const lot = V(d.project.lot);
+    const ph = demolitionPhase(d, lot, hall, far, state.time);
+    if (ph.done) d.done = true;
+    drawables.push({ key: lot.sortKey, order: 1, wreck: d, lot, ph });
+    if (ph.t < 0) continue;
+    const len = pathLength(ph.pts);
+    CREW.forEach((c, i) => {
+      const dist = Math.min(ph.t * CREW_SPEED - i * 0.8, len - i * 0.8);
+      if (dist < 0 && i) return;
+      const v = pointOn(ph.pts, dist);
+      v.working = ph.collapse > 0 && ph.collapse < 1;
+      v.aimX = 0;
+      v.aimY = -1;
+      drawables.push({ key: Math.floor(v.x) + Math.floor(v.y), order: 2, crew: v, kind: c.kind, color: c.color });
+    });
+  }
   for (const n of state.npcs) {
     if (n.hidden) continue;
     const w = n.riding ? n.pos : walkPos(n.pos);
@@ -1170,7 +1480,31 @@ export function render(ctx, state) {
     if (d.tree) drawTree(ctx, d.tree[0], d.tree[1], d.tree[2], night);
     else if (d.lamp) drawLamp(ctx, d.lamp[0], d.lamp[1], night);
     else if (d.npc) hits.npcs.push(drawNpc(ctx, d.npc, state));
-    else if (d.airport) labels.push({ id: '__airport__', project: { name: t('airport.name'), workingCount: 0 }, at: drawAirport(ctx, air, state) });
+    else if (d.crew) drawCrewVehicle(ctx, d.crew, d.kind, d.color, state);
+    else if (d.port === 'hangar') drawHangar(ctx, ports, state);
+    else if (d.port === 'tower') drawControlTower(ctx, ports, state);
+    else if (d.port === 'canopy') drawCanopy(ctx, ports, state);
+    else if (d.port === 'terminal') labels.push({ id: '__airport__', project: { name: t('airport.name'), workingCount: 0, tier: 'hut' }, at: drawTerminal(ctx, ports, state) });
+    else if (d.port === 'station') labels.push({ id: '__station__', project: { name: t('station.name'), workingCount: 0, tier: 'hut' }, at: drawStation(ctx, ports, state) });
+    else if (d.wreck) {
+      // The building sinks into its lot behind a clip along the lot's front edges, in a cloud of dust
+      const lot = d.lot;
+      const top = specOf(d.wreck.project).top;
+      const c = d.ph.collapse;
+      if (c < 1) {
+        const a = P(lot.x0 - 0.06, lot.y1 + 0.06);
+        const b = P(lot.x1 + 0.06, lot.y1 + 0.06);
+        const e = P(lot.x1 + 0.06, lot.y0 - 0.06);
+        ctx.save();
+        ctx.beginPath();
+        trace(ctx, [a, b, e, [e[0], e[1] - 600], [a[0], a[1] - 600]]);
+        ctx.clip();
+        ctx.translate(c > 0 ? Math.sin(state.time / 38) * 0.9 : 0, c * c * (top + 8));
+        drawBuilding(ctx, lot, d.wreck.project, state);
+        ctx.restore();
+      }
+      drawDust(ctx, lot, c, top, state);
+    }
     else {
       const lot = d.lot;
       const id = d.palace ? '__palace__' : d.project.id;
@@ -1185,7 +1519,10 @@ export function render(ctx, state) {
     }
   }
 
-  if (air) drawPlanes(ctx, air, state);
+  if (ports) {
+    drawTrains(ctx, ports, state);
+    drawPlanes(ctx, ports, state);
+  }
 
   // Labels are drawn on the top layer, and their text size does not change with zoom
   const fs = 11 / zoom;

@@ -275,6 +275,7 @@ h3 { padding-right: 62px; }
   pointer-events: none;
 }
 
+canvas.interior { display: block; width: 100%; margin: 6px 0 4px; border-radius: 10px; cursor: pointer; }
 #remote-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 #remote-btn.granted { background: rgba(47, 191, 113, 0.3); border-color: var(--ok); cursor: default; }
 #remote-btn.pending { cursor: default; opacity: 0.8; }

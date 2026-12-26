@@ -3,6 +3,7 @@ import { Npc } from './npc.js';
 import { render, pointInPoly } from './render.js';
 import { t, has, lang, toggleLang } from './i18n.js';
 import { markdown } from './markdown.js';
+import { drawInterior, interiorHeight, roomAt } from './interior.js';
 
 const canvas = document.getElementById('city');
 const ctx = canvas.getContext('2d');
@@ -25,7 +26,9 @@ const state = {
   selectedNpc: null,
   pending: 0,
   airport: false, // shown while a LAN device has control
-  planes: [], // one per command that arrived from a LAN device
+  planes: [], // commands from a LAN device that arrive by air: rename, demolish, approval
+  trains: [], // commands that arrive by rail: new tasks, stopping a task
+  demolitions: [], // buildings being pulled down: { id, project, from, start }
 };
 const npcMap = new Map();
 let agents = [];
@@ -92,6 +95,7 @@ async function pollCity() {
       layoutKey = key;
       state.layout = buildLayout(city.projects);
     }
+    const before = new Map(state.projects.map((p) => [p.id, p]));
     agents = city.agents;
     sources = city.sources || [];
     demolished = city.demolished || [];
@@ -101,6 +105,18 @@ async function pollCity() {
       workingCount: p.sessions.filter((s) => s.status === 'working').length,
       sleepers: 0,
     }));
+
+    // A building that was just demolished stays on screen until a crew has pulled it down
+    state.demolitions = state.demolitions.filter((d) => !state.layout.lots.has(d.id));
+    const gone = demolished.filter((d) => before.has(d.id) && !state.layout.lots.has(d.id) && !state.demolitions.some((x) => x.id === d.id));
+    if (gone.length) {
+      await pollRemote(); // a remote command has a plane on its way: the crew sets off when it has landed
+      for (const d of gone) {
+        const plane = state.airport ? state.planes.find((p) => p.kind === 'demolish' && !p.used && state.time - p.t0 < 8000) : null;
+        if (plane) plane.used = true;
+        state.demolitions.push({ id: d.id, project: before.get(d.id), from: plane ? 'airport' : 'hall', start: plane ? plane.t0 + 6200 : state.time });
+      }
+    }
 
     const alive = new Set();
     for (const a of agents) {
@@ -184,11 +200,14 @@ async function pollRemote() {
   state.airport = remote.active > 0;
   const newest = remote.events.reduce((m, e) => Math.max(m, e.id), 0);
   if (lastEvent < 0) lastEvent = newest; // commands from before this page was opened do not replay
-  state.planes = state.planes.filter((p) => state.time - p.t0 < 11000);
+  state.planes = state.planes.filter((p) => state.time - p.t0 < 13000);
+  state.trains = state.trains.filter((p) => state.time - p.t0 < 12000);
   for (const e of remote.events) {
     if (e.id <= lastEvent) continue;
-    const after = state.planes.reduce((m, p) => Math.max(m, p.t0 + 2600), state.time);
-    state.planes.push({ id: e.id, label: t('remote.kind.' + e.kind), t0: after });
+    const byRail = e.kind === 'send' || e.kind === 'stop';
+    const list = byRail ? state.trains : state.planes;
+    const after = list.reduce((m, p) => Math.max(m, p.t0 + (byRail ? 9000 : 2600)), state.time);
+    list.push({ id: e.id, kind: e.kind, label: t('remote.kind.' + e.kind), t0: after });
   }
   lastEvent = Math.max(lastEvent, newest);
   renderRemote();
@@ -400,6 +419,56 @@ function sessionButton(projectId, s, prefix = '') {
   );
 }
 
+// ---- Inside a building ----
+// The cutaway at the top of a building's panel: one room per resident, subagents beside the agent that sent them.
+let interior = null; // { canvas, projectId }
+const FALLBACK_LOOK = { shirt: '#8a93a6', hair: '#3a2f28', skin: '#e0ac69' };
+function roomsOf(p) {
+  const room = (s) => {
+    const npc = npcMap.get(s.key) || FALLBACK_LOOK;
+    return {
+      key: s.key,
+      title: titleOf(s),
+      status: s.status,
+      tool: s.status === 'working' && s.activity && s.activity.kind === 'tool' ? s.activity.name : null,
+      shirt: npc.shirt,
+      hair: npc.hair,
+      skin: npc.skin,
+    };
+  };
+  const subs = p.sessions.filter((s) => s.parent);
+  return p.sessions
+    .filter((s) => !s.parent)
+    .slice(0, 6)
+    .map((s) => ({ ...room(s), children: subs.filter((x) => x.parent === s.key).map(room) }));
+}
+
+function interiorView(p) {
+  const canvas = el('canvas', { class: 'interior' });
+  canvas.style.height = interiorHeight(roomsOf(p)) + 'px';
+  canvas.addEventListener('click', (e) => {
+    const now = state.projects.find((x) => x.id === p.id);
+    if (!now) return;
+    const r = canvas.getBoundingClientRect();
+    const key = roomAt(canvas, roomsOf(now), e.clientX - r.left, e.clientY - r.top);
+    const s = key && now.sessions.find((x) => x.key === key);
+    if (s) showSession(now.id, s);
+  });
+  interior = { canvas, projectId: p.id };
+  return canvas;
+}
+
+function drawInteriorView() {
+  if (!interior) return;
+  if (!interior.canvas.isConnected) return void (interior = null);
+  const p = state.projects.find((x) => x.id === interior.projectId);
+  if (!p) return;
+  const rooms = roomsOf(p);
+  const h = interiorHeight(rooms) + 'px';
+  if (interior.canvas.style.height !== h) interior.canvas.style.height = h;
+  drawInterior(interior.canvas, rooms, state.time, state.night);
+}
+
 // Subagents are listed under the main agent that dispatched them
 function familyOrder(sessions) {
   const out = [];
@@ -548,6 +617,8 @@ function showProject(p) {
     el('div', { class: 'row' }, ...p.agents.map((a) => el('span', { class: 'chip', text: a }))),
     el('div', { class: 'muted', text: t('project.last', ago(p.lastActive)) }),
     decayOf(p) ? el('div', { class: 'notice decay', text: t('decay.' + decayOf(p), Math.floor((Date.now() - p.lastActive) / 864e5)) }) : null,
+    el('h2', { style: 'margin-top:14px', text: t('interior.title') }),
+    interiorView(p),
     el('h2', { style: 'margin-top:14px', text: t('project.residents') }),
     el('div', {}, ...familyOrder(p.sessions).map((s) => sessionButton(p.id, s))),
     p.sessionCount > p.sessions.length ? el('div', { class: 'muted', text: t('project.more', p.sessions.length) }) : null,
@@ -919,15 +990,17 @@ function frame(now) {
     min: state.layout.min,
     max: state.layout.max,
   };
+  state.demolitions = state.demolitions.filter((d) => !d.done && now - d.start < 120000);
   for (const p of state.projects) p.sleepers = 0;
   for (const npc of state.npcs) {
     npc.update(dt, now, npc.lot, env);
-    if (npc.hidden) {
+    if (npc.hidden && npc.mode === 'sleep') {
       const p = state.projects.find((x) => x.id === npc.agent.projectId);
       if (p) p.sleepers++;
     }
   }
   hits = render(ctx, state);
+  drawInteriorView();
   requestAnimationFrame(frame);
 }
 

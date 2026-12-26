@@ -1,5 +1,5 @@
 // Residents: each agent session is an NPC that lives its day according to its real status.
-//   working  → works standing at its own front door
+//   working  → goes indoors to work; look inside by opening the building
 //   idle     → strolls the nearby streets
 //   resting  → stays near home, moving now and then
 //   awaiting approval → walks to the City Hall entrance and waits for the mayor
@@ -93,8 +93,8 @@ export class Npc {
 
     this.walking = false;
     this.riding = false;
-    if (mode === 'sleep') {
-      this.hidden = true; // goes indoors to sleep
+    if (mode === 'sleep' || mode === 'work') {
+      this.hidden = true; // indoors: asleep, or at its desk
     } else if ((mode === 'wander' || mode === 'rest') && now > this.pauseUntil) {
       const r = rand01(this.seed + ++this.steps);
       const r2 = rand01(this.seed + ++this.steps);
