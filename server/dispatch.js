@@ -138,6 +138,8 @@ function start(target, prompt, demo) {
   prompt = typeof prompt === 'string' ? prompt.trim() : '';
   if (!prompt) return { error: 'empty' };
   if (prompt.length > MAX_PROMPT) return { error: 'too long' };
+  // Slash commands (/permissions, /login, /model ...) belong to the interactive app; a task sent from here cannot run them
+  if (/^\/[a-z][\w:-]*(\s|$)/i.test(prompt)) return { error: 'slash' };
   if (!target) return { error: 'not found' };
   if (target.provider !== 'claude') return { error: 'unsupported' };
   if (target.sessionId && target.status === 'working') return { error: 'busy' };
