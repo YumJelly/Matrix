@@ -106,7 +106,7 @@ To add a reader for another tool's log files, add a file in `server/providers/` 
 
 **When nobody is working.** A building where nobody works keeps its lights off. An agent with nothing to do slacks off at its own front door: in a deck chair with a drink, dozing, on its phone, or keeping a ball up.
 
-**The chiefs.** A row of faces at the top of the mayor's desk, one per connected platform, shows how many agents it has and how many are working. Click a face to use a picture of your own (it is shrunk in the browser and kept in this browser only; nothing is uploaded anywhere); the × in the corner brings the default back.
+**The chiefs.** A row of faces at the top of the mayor's desk, one per connected platform, shows how many agents it has and how many are working. Click a face to use a picture of your own (it is shrunk in the browser, then kept on the host in `~/.matrix/chiefs/`, so every connected device sees the same faces; a LAN device needs control before it can change one); the × in the corner brings the default back.
 
 **More work, more money, a better building.** The building comes from a score: total log size in MB plus half the number of sessions. Click a building to see the "wealth" its project has built up.
 
@@ -186,7 +186,8 @@ Things to know first:
 - Matrix starts the agent with `claude -p`. **The permission mode is Claude Code's default; Matrix never loosens it.** Actions that need permission (editing files, running commands) go through the usual approval: with mayor approval enabled (below) the request arrives on the mayor's desk; without it the action is simply blocked, and the task card shows how many actions were blocked.
 - By default tasks can only be sent from the computer that runs Matrix. A device connected over the local network must first ask for control and be allowed on this computer (see "Let a device on your network take control" below).
 - The conversation view renders the Markdown in an agent's replies (headings, bold, lists, tables, code blocks, links).
-- A building whose folder is not on this computer cannot be given tasks, and its panel says why. The usual cases are a conversation that worked on another machine over SSH, or a temporary folder that has since been deleted.
+- Tasks go out through the `claude` command on this computer. If the command is not signed in, or its sign-in expired, the task fails and the task box says why; run `claude` in a terminal, sign in with `/login`, and try again. Signing in to the desktop app does not sign in the command.
+- A building whose folder is not on this computer cannot be given tasks or replies, and its panel says why. The usual cases are a conversation that worked on another machine over SSH, or a temporary folder that has since been deleted.
 - A subagent cannot be given tasks directly; send the task to the agent that started it. Codex CLI and Gemini CLI residents can be watched but not given tasks yet.
 
 > This feature was run in demo mode and against the real `claude` command, but the command was not signed in on the development machine. What is verified is starting it, picking up the session and reporting the sign-in failure. A signed-in agent completing a task end to end is not verified yet.

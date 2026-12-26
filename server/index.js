@@ -36,6 +36,43 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
+// ---- Chiefs' pictures ----
+// One small JPEG per platform, kept in Matrix's own folder so every device sees the same faces.
+// The browser shrinks the picture before sending it; only a real, small JPEG is accepted.
+const CHIEFS_DIR = path.join(require('./util').HOME, 'chiefs');
+const CHIEF_ID = /^[a-z0-9_-]{1,32}$/;
+const MAX_PICTURE = 96 * 1024;
+const chiefFile = (id) => path.join(CHIEFS_DIR, id + '.jpg');
+
+function listChiefs() {
+  const out = {};
+  try {
+    for (const name of fs.readdirSync(CHIEFS_DIR)) {
+      const m = name.match(/^([a-z0-9_-]{1,32})\.jpg$/);
+      if (m) out[m[1]] = Math.round(fs.statSync(path.join(CHIEFS_DIR, name)).mtimeMs);
+    }
+  } catch {}
+  return out;
+}
+
+// image: a JPEG data URL, or null to go back to the default face
+function saveChief(id, image) {
+  if (!CHIEF_ID.test(id)) return 'bad id';
+  if (image === null) {
+    try {
+      fs.unlinkSync(chiefFile(id));
+    } catch {}
+    return null;
+  }
+  const m = typeof image === 'string' && image.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return 'bad image';
+  const data = Buffer.from(m[1], 'base64');
+  if (data.length > MAX_PICTURE || data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return 'bad image';
+  fs.mkdirSync(CHIEFS_DIR, { recursive: true });
+  fs.writeFileSync(chiefFile(id), data);
+  return null;
+}
+
 // ---- Approval queue ----
 // Requests sent in by the hook script wait here until the mayor approves or denies them on screen.
 const approvals = new Map(); // id -> { info, finish }
@@ -209,6 +246,7 @@ const REMOTE_COMMANDS = [
   [/^\/api\/project\/name$/, 'rename'],
   [/^\/api\/project\/archive$/, 'demolish'],
   [/^\/api\/approvals\/[\w-]+$/, 'approve'],
+  [/^\/api\/chief$/, 'picture'],
 ];
 
 function deviceLabel(req) {
@@ -382,6 +420,24 @@ async function handle(req, res) {
       if (!res.writableEnded) approvals.delete(id);
     });
     return;
+  }
+
+  // Chiefs' pictures: which platforms have one (with a version for the browser cache), the picture itself, and changing it
+  if (req.method === 'GET' && p === '/api/chiefs') {
+    return sendJson(res, 200, { chiefs: listChiefs() });
+  }
+  const face = req.method === 'GET' && p.match(/^\/api\/chief\/([a-z0-9_-]{1,32})\.jpg$/);
+  if (face) {
+    return fs.readFile(chiefFile(face[1]), (err, data) => {
+      if (err) return sendJson(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(data);
+    });
+  }
+  if (req.method === 'POST' && p === '/api/chief') {
+    const body = await readJson(req);
+    const error = saveChief(String(body.id || ''), body.image === null ? null : body.image);
+    return error ? sendJson(res, 400, { error }) : sendJson(res, 200, { ok: true });
   }
 
   // Remote control: who is asking, who has it, and the commands that came in

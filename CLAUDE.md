@@ -52,7 +52,7 @@ public/js/i18n.js     中英文字表
 - **對話裡的 Markdown** 由 `public/js/markdown.js` 呈現：只用 DOM API 建節點、不用 innerHTML，連結只接受 http(s)。agent 的紀錄是不可信的輸入，改這裡時要維持這一點。
 - **拆除動畫**：伺服器一拆就把專案移出清單，前端 `pollCity()` 比對前後清單，把消失的建築留在 `state.demolitions`，`render.js` 的 `demolitionPhase()` 依時間算出車隊位置與拆除進度。建築是用裁切由上往下拆（不要用位移下沉，會畫出地塊外），拆完車隊沿原路開回去才結束。遠端拆除從機場出發（等飛機落地），本機拆除從市政府出發。
 - **屋內**：`public/js/interior.js` 在 canvas 上畫辦公室平面圖（`drawInterior` / `roomAt` / `interiorHeight`），主 agent 各一間獨立辦公室，所有子 agent 在一間大辦公室；資料由 `main.js` 的 `roomsOf()` 整理。街上：工作中的居民隱藏（在屋內），閒著的在門口耍廢（`npc.lounging`，`render.js` 的 `drawSlacker`），沒人工作的建築夜晚不亮燈。
-- **頭頭**：市長辦公桌上每個平台一個頭像（`renderChiefs()`）。自訂照片在瀏覽器縮成 128px 的 JPEG 存 localStorage，伺服器不收檔案；不要內建廠商的官方商標。
+- **頭頭**：市長辦公桌上每個平台一個頭像（`renderChiefs()`）。自訂照片在瀏覽器縮成 128px 的 JPEG，由 `POST /api/chief` 存到 `~/.matrix/chiefs/<id>.jpg`（伺服器只收小於 96 KB 的真 JPEG，id 只能是小寫英數），所有裝置共用；不要內建廠商的官方商標。
 - **資料夾不在本機的建築**：`city.js` 會標 `folderGone`，SSH 工作階段（紀錄目錄以 `ssh-` 開頭）另標 `remote`，前端不顯示交辦框。
 - **新增平台**：在 `server/providers/` 加一個匯出 `id`、`label`、`root`、`scan()`、`read()` 的檔案，在 `city.js` 的 `providers` 陣列列出來。`claude.js` 是範本。
 - **新增介面文字**：`i18n.js` 的 `zh` 與 `en` 兩邊都要加。

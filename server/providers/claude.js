@@ -178,7 +178,8 @@ async function read(file) {
     if ((e.isSidechain && !sub) || e.isMeta || e.isCompactSummary) continue;
     if (e.type === 'user') {
       const text = userText(e);
-      if (text) messages.push({ role: 'user', time: e.timestamp || null, text: clip(text, MAX_TEXT), tools: [] });
+      // Background-task notices are written by the harness, not typed by anyone: leave them out of the conversation
+      if (text && !/^<task-notification>/.test(text)) messages.push({ role: 'user', time: e.timestamp || null, text: clip(text, MAX_TEXT), tools: [] });
     } else if (e.type === 'assistant' && e.message) {
       const blocks = Array.isArray(e.message.content) ? e.message.content : [];
       const text = blocks

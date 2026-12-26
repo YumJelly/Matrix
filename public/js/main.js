@@ -188,37 +188,43 @@ function updatePetitioners() {
 
 // ---- Chiefs ----
 // Under the mayor there is one chief per platform. Each has a default face in the platform's colour;
-// the mayor can replace it with a picture, which is shrunk in the browser and kept in localStorage.
+// the mayor can replace it with a picture, which is shrunk in the browser and kept by the server, so every device shows the same faces.
 const CHIEF_COLORS = { claude: '#d9825b', codex: '#2fa58a', gemini: '#4f8fe8', ingest: '#8a93a6' };
 let chiefsKey = null;
-let chiefsRev = 0;
-function chiefPicture(id) {
+let chiefFaces = {}; // platform id -> version of its picture on the server
+const chiefPicture = (id) => (chiefFaces[id] ? '/api/chief/' + id + '.jpg?v=' + chiefFaces[id] : null);
+
+async function pollChiefs() {
   try {
-    const v = localStorage.getItem('matrix.chief.' + id);
-    return v && v.startsWith('data:image/jpeg;base64,') ? v : null;
+    chiefFaces = (await getJson('/api/chiefs')).chiefs || {};
   } catch {
-    return null;
+    return;
   }
+  renderChiefs();
 }
 
+// image: a File to use, or null to go back to the default face
 async function setChiefPicture(id, file) {
-  try {
-    const bmp = await createImageBitmap(file);
-    const side = Math.min(bmp.width, bmp.height);
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 128, 128);
-    localStorage.setItem('matrix.chief.' + id, c.toDataURL('image/jpeg', 0.85));
-  } catch {
-    return; // not an image, or storage is full
+  let image = null;
+  if (file) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const side = Math.min(bmp.width, bmp.height);
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 128, 128);
+      image = c.toDataURL('image/jpeg', 0.85);
+    } catch {
+      return; // not an image
+    }
   }
-  chiefsRev++;
-  renderChiefs();
+  await postJson('/api/chief', { id, image }).catch(() => {});
+  pollChiefs();
 }
 
 function renderChiefs() {
   const count = (id, working) => agents.filter((a) => a.provider === id && (!working || a.status === 'working')).length;
-  const key = sources.map((s) => s.id + ':' + count(s.id, true) + ':' + count(s.id)).join('|') + '|' + chiefsRev;
+  const key = sources.map((s) => s.id + ':' + count(s.id, true) + ':' + count(s.id)).join('|') + '|' + JSON.stringify(chiefFaces);
   if (key === chiefsKey) return;
   chiefsKey = key;
   $('chiefs').replaceChildren(
@@ -242,11 +248,7 @@ function renderChiefs() {
               title: t('chiefs.reset'),
               'aria-label': t('chiefs.reset'),
               text: '×',
-              onclick: () => {
-                localStorage.removeItem('matrix.chief.' + s.id);
-                chiefsRev++;
-                renderChiefs();
-              },
+              onclick: () => setChiefPicture(s.id, null),
             })
           : null,
         el('b', { text: s.label }),
@@ -377,7 +379,19 @@ async function pollJobs() {
   }
   updatePetitioners();
   renderJobs();
+  // The task just sent from the open panel: say right there why it failed, so nobody has to look for it on the desk
+  if (sentJob && sentJob.note.isConnected) {
+    const j = jobs.find((x) => x.id === sentJob.id);
+    if (j && j.status === 'failed') {
+      sentJob.note.textContent = jobError(j);
+      sentJob.note.className = 'notice error';
+    }
+    if (!j || j.status !== 'running') sentJob = null;
+  } else sentJob = null;
 }
+
+let sentJob = null; // { id, note }
+const jobError = (j) => t(has('job.err.' + j.error) ? 'job.err.' + j.error : 'job.err.exit');
 
 function jobSession(j) {
   const project = state.projects.find((p) => p.id === j.projectId);
@@ -436,8 +450,16 @@ function renderJobs() {
 function composer(projectId, s) {
   if (s && s.parent) return el('div', { class: 'compose muted', text: t('sub.noSend') });
   if (s && s.provider !== 'claude') return el('div', { class: 'compose muted', text: t('send.unsupported', s.agent) });
+  const home = state.projects.find((x) => x.id === projectId);
+  if (home && home.folderGone) return el('div', { class: 'compose notice', text: t(home.remote ? 'send.folderRemote' : 'send.folderGone') });
   const input = el('textarea', { rows: '2', maxlength: '8000', placeholder: t(s ? 'send.placeholderReply' : 'send.placeholderNew'), title: t('send.keys') });
   const note = el('div', { class: 'muted', text: t('send.keys') });
+  // The claude command was not signed in the last time a task was sent: every task fails until that is fixed, so say so before the next one
+  const last = jobs.find((j) => j.status !== 'running');
+  if (last && last.status === 'failed' && last.error === 'login') {
+    note.textContent = jobError(last);
+    note.className = 'notice error';
+  }
   const button = el('button', { class: 'allow', type: 'button', text: t(s ? 'send.reply' : 'send.new') });
   const submit = async () => {
     if (button.disabled) return;
@@ -453,7 +475,9 @@ function composer(projectId, s) {
       else if (!res.ok) note.textContent = t(has('send.err.' + data.error) ? 'send.err.' + data.error : 'send.err.unknown');
       else {
         input.value = '';
+        note.className = 'muted';
         note.textContent = t('send.sent');
+        if (data.job) sentJob = { id: data.job.id, note };
         pollJobs();
       }
     } catch {
@@ -1087,5 +1111,7 @@ pollJobs();
 setInterval(pollJobs, 2000);
 pollRemote();
 setInterval(pollRemote, 2000);
+pollChiefs();
+setInterval(pollChiefs, 5000);
 setInterval(() => refreshChat(false), 3000);
 requestAnimationFrame(frame);
