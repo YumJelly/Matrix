@@ -52,6 +52,23 @@ const wanted = String(process.env.MATRIX_PERMISSION_MODE || 'ask').toLowerCase()
 const MODE_OK = Object.prototype.hasOwnProperty.call(MODES, wanted);
 const MODE = MODE_OK ? MODES[wanted] || 'ask' : 'ask';
 
+// Told to every agent started from here, so it knows nobody is sitting at a terminal.
+// It also gives the agent a way to offer choices: the built-in question tool does not exist in a headless run,
+// so the agent writes the options in a small block and the page turns them into buttons.
+const GUIDE = [
+  'This conversation is driven from Matrix, a web page. The user is not at a terminal.',
+  'They cannot type slash commands such as /permissions or /login, so never ask them to.',
+  'Permission requests are shown to the user on that page automatically; if an action is denied, say what was denied and stop.',
+  'When you need the user to choose between options, end your reply with a fenced code block whose language is matrix-question,',
+  'containing one JSON object of the form {"question": "...", "options": ["...", "..."]} with 2 to 4 short options, then stop.',
+  "The user's choice arrives as the next message. Do not use that block for anything else.",
+].join(' ');
+
+// Slash commands. The agent reports the ones it can run headless (skills, custom commands, /compact ...) when it starts;
+// those are passed on as they are. These few only make sense at a terminal, or are done another way here:
+const TERMINAL_ONLY = new Set(['permissions', 'login', 'logout', 'config', 'theme', 'model', 'clear', 'resume', 'exit', 'quit', 'terminal-setup', 'vim', 'ide']);
+let commands = []; // as last reported by an agent
+
 const jobs = new Map(); // id -> { info, child, timer }
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -83,6 +100,9 @@ function finish(job, status, error) {
 // Reads Claude Code's stream-json output, one event per line
 function onEvent(job, e) {
   if (!e || typeof e !== 'object') return;
+  if (e.type === 'system' && e.subtype === 'init' && Array.isArray(e.slash_commands)) {
+    commands = e.slash_commands.filter((c) => typeof c === 'string' && c.length < 80 && !TERMINAL_ONLY.has(c)).slice(0, 400);
+  }
   if (typeof e.session_id === 'string' && !job.info.sessionId) {
     job.info.sessionId = e.session_id;
     job.info.sessionKey = 'claude:' + e.session_id;
@@ -100,8 +120,9 @@ function onEvent(job, e) {
   }
 }
 
-function runClaude(job, target, prompt) {
-  const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+function runClaude(job, target, prompt, images) {
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--append-system-prompt', GUIDE];
+  if (images.length) args.push('--input-format', 'stream-json'); // pictures can only go in as a structured message
   if (target.sessionId) args.push('--resume', target.sessionId);
   if (MODE !== 'ask') args.push('--permission-mode', MODE);
   const settings = hookSettings();
@@ -143,7 +164,10 @@ function runClaude(job, target, prompt) {
     finish(job, 'failed', login ? 'login' : 'exit');
   });
   child.stdin.on('error', () => {});
-  child.stdin.end(prompt);
+  if (images.length) {
+    const content = [{ type: 'text', text: prompt }, ...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } }))];
+    child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
+  } else child.stdin.end(prompt);
   job.timer = setTimeout(() => stop(job.info.id, 'timeout'), TIMEOUT_MS);
 }
 
@@ -162,15 +186,19 @@ function runDemo(job) {
 }
 
 // target: { projectId, projectName, cwd, provider, sessionId, sessionKey, status }; returns { job } or { error }
-function start(target, prompt, demo) {
+function start(target, prompt, demo, images = []) {
   prompt = typeof prompt === 'string' ? prompt.trim() : '';
   if (!prompt) return { error: 'empty' };
   if (prompt.length > MAX_PROMPT) return { error: 'too long' };
-  // Slash commands (/permissions, /login, /model ...) belong to the interactive app; a task sent from here cannot run them
-  if (/^\/[a-z][\w:-]*(\s|$)/i.test(prompt)) return { error: 'slash' };
+  const slash = prompt.match(/^\/([a-z][\w:-]*)(\s|$)/i);
+  if (slash && TERMINAL_ONLY.has(slash[1].toLowerCase())) return { error: 'slash' };
   if (!target) return { error: 'not found' };
   if (target.provider !== 'claude') return { error: 'unsupported' };
-  if (target.sessionId && target.status === 'working') return { error: 'busy' };
+  // "Working" is judged from how recently the record was written. Right after one of our own tasks ends it still looks
+  // busy for a while, although we know the agent has stopped: do not make the user wait to answer it.
+  const ours = [...jobs.values()].filter((j) => j.info.sessionId && j.info.sessionId === target.sessionId).sort((a, b) => b.info.startedAt - a.info.startedAt)[0];
+  const justEnded = ours && ours.info.status !== 'running' && Date.now() - ours.info.endedAt < 3 * 60 * 1000;
+  if (target.sessionId && target.status === 'working' && !justEnded) return { error: 'busy' };
   const active = running();
   if (target.sessionId && active.some((j) => j.info.sessionId === target.sessionId)) return { error: 'busy' };
   if (active.length >= MAX_RUNNING) return { error: 'too many' };
@@ -197,7 +225,7 @@ function start(target, prompt, demo) {
   };
   jobs.set(job.info.id, job);
   if (demo) runDemo(job);
-  else runClaude(job, target, prompt);
+  else runClaude(job, target, prompt, images);
   return { job: job.info };
 }
 
@@ -222,4 +250,4 @@ function stopAll() {
   for (const j of running()) stop(j.info.id);
 }
 
-module.exports = { start, stop, stopAll, list, mode: MODE, modeRejected: MODE_OK ? null : wanted };
+module.exports = { start, stop, stopAll, list, commands: () => commands, mode: MODE, modeRejected: MODE_OK ? null : wanted };

@@ -41,6 +41,8 @@ function attentionOf(e, blocks) {
   const tools = blocks.filter((b) => b.type === 'tool_use');
   if (tools.some((b) => b.name === 'AskUserQuestion')) return 'question';
   if (tools.length) return null;
+  const said = blocks.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('\n');
+  if (/```matrix-question/.test(said)) return 'question'; // choices offered to someone using Matrix
   const text = blocks
     .filter((b) => b.type === 'text' && typeof b.text === 'string')
     .map((b) => b.text)
@@ -179,7 +181,9 @@ async function read(file) {
     if (e.type === 'user') {
       const text = userText(e);
       // Background-task notices are written by the harness, not typed by anyone: leave them out of the conversation
-      if (text && !/^<task-notification>/.test(text)) messages.push({ role: 'user', time: e.timestamp || null, text: clip(text, MAX_TEXT), tools: [] });
+      const c = e.message && e.message.content;
+      const images = Array.isArray(c) ? c.filter((b) => b.type === 'image').length : 0; // pictures the user attached
+      if ((text || images) && !/^<task-notification>/.test(text)) messages.push({ role: 'user', time: e.timestamp || null, text: clip(text, MAX_TEXT), tools: [], images });
     } else if (e.type === 'assistant' && e.message) {
       const blocks = Array.isArray(e.message.content) ? e.message.content : [];
       const text = blocks

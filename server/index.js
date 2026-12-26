@@ -73,6 +73,24 @@ function saveChief(id, image) {
   return null;
 }
 
+// ---- Pictures attached to a task ----
+// The page shrinks them first. Only a few real, small JPEG or PNG pictures are accepted; anything else refuses the whole task.
+const MAX_SEND_BODY = 8 * 1024 * 1024;
+function parseImages(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || list.length > 4) return null;
+  const out = [];
+  for (const x of list) {
+    const m = typeof x === 'string' && x.length < 2.5 * 1024 * 1024 && x.match(/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!m) return null;
+    const head = Buffer.from(m[2].slice(0, 16), 'base64');
+    const real = m[1] === 'jpeg' ? head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff : head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG';
+    if (!real) return null;
+    out.push({ media_type: 'image/' + m[1], data: m[2] });
+  }
+  return out;
+}
+
 // ---- Approval queue ----
 // Requests sent in by the hook script wait here until the mayor approves or denies them on screen.
 const approvals = new Map(); // id -> { info, finish }
@@ -124,13 +142,13 @@ function sendJson(res, status, body) {
   res.end(data);
 }
 
-function readJson(req) {
+function readJson(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > max) {
         reject(new Error('too large'));
         req.destroy();
       } else chunks.push(c);
@@ -460,14 +478,16 @@ async function handle(req, res) {
 
   // Tasks handed out by the mayor
   if (req.method === 'GET' && p === '/api/jobs') {
-    return sendJson(res, 200, { jobs: dispatch.list(), mode: dispatch.mode });
+    return sendJson(res, 200, { jobs: dispatch.list(), mode: dispatch.mode, commands: dispatch.commands() });
   }
 
   // Hand out a task: with a sessionKey it continues that session, without one it starts a new one in that building
   if (req.method === 'POST' && p === '/api/agent/send') {
-    const body = await readJson(req);
+    const body = await readJson(req, MAX_SEND_BODY);
+    const images = parseImages(body.images);
+    if (!images) return sendJson(res, 400, { error: 'bad image' });
     const target = await source.target(String(body.projectId || ''), body.sessionKey ? String(body.sessionKey) : null);
-    const result = dispatch.start(target, body.prompt, DEMO);
+    const result = dispatch.start(target, body.prompt, DEMO, images);
     return result.error ? sendJson(res, 400, { error: result.error }) : sendJson(res, 200, { ok: true, job: result.job });
   }
 

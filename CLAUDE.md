@@ -53,6 +53,7 @@ public/js/i18n.js     中英文字表
 - **拆除動畫**：伺服器一拆就把專案移出清單，前端 `pollCity()` 比對前後清單，把消失的建築留在 `state.demolitions`，`render.js` 的 `demolitionPhase()` 依時間算出車隊位置與拆除進度。建築是用裁切由上往下拆（不要用位移下沉，會畫出地塊外），拆完車隊沿原路開回去才結束。遠端拆除從機場出發（等飛機落地），本機拆除從市政府出發。
 - **屋內**：`public/js/interior.js` 在 canvas 上畫辦公室平面圖（`drawInterior` / `roomAt` / `interiorHeight`），主 agent 各一間獨立辦公室，所有子 agent 在一間大辦公室；資料由 `main.js` 的 `roomsOf()` 整理。街上：工作中的居民隱藏（在屋內），閒著的在門口耍廢（`npc.lounging`，`render.js` 的 `drawSlacker`），沒人工作的建築夜晚不亮燈。
 - **交辦任務的權限**：`dispatch.js` 每次執行都用 `--settings` 帶上 `PermissionRequest` hook（`hooks/matrix-approve.js`），請求進審批佇列等市長決定；使用者自己的設定裡已經有這個 hook 時就不重複帶。這是官方文件記載的做法，已用真實指令驗證。不要改用放寬權限的旗標，也不要自己模仿 SDK 的 stdin 控制協定（沒有文件）。斜線指令（`/permissions` 等）在非互動模式不能用，`dispatch.js` 會直接擋下。
+- **附圖、選擇題、斜線指令**（都在 `dispatch.js`，已用真實指令驗證）：有圖片時改用 `--input-format stream-json` 把圖片放進使用者訊息。非互動模式沒有 `AskUserQuestion` 工具，所以用 `--append-system-prompt` 告訴 agent 以 `matrix-question` 程式碼區塊列出選項，前端 `bubbleOf()` 畫成按鈕、`claude.js` 的 `attentionOf()` 視為提問。斜線指令的清單取自 agent 啟動時 `system/init` 的 `slash_commands`；只有 `TERMINAL_ONLY` 那幾個會被擋。
 - **權限模式**：`MATRIX_PERMISSION_MODE`（`ask` / `acceptEdits` / `auto`）只在啟動時從環境變數讀，沒有 API 可以改；不要加入 `bypassPermissions`、`dontAsk`，也不要讓前端或區網裝置能切換。
 - **領公文**：`pollJobs()` 看到新的執行中任務就呼叫 `npc.assign()`，居民進入 `errand`（`go` 跑去市政府、`back` 拿公文跑回家），結束後回到平常的狀態機。對話面板的狀態列由 `refreshSessionHead()` 持續重畫；是否「出錯」只看該對話最新的一筆任務。
 - **頭頭**：市長辦公桌上每個平台一個頭像（`renderChiefs()`）。自訂照片在瀏覽器縮成 128px 的 JPEG，由 `POST /api/chief` 存到 `~/.matrix/chiefs/<id>.jpg`（伺服器只收小於 96 KB 的真 JPEG，id 只能是小寫英數），所有裝置共用；不要內建廠商的官方商標。

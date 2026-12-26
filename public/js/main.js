@@ -418,6 +418,7 @@ async function pollJobs() {
     const data = await getJson('/api/jobs');
     jobs = data.jobs;
     taskMode = data.mode || 'ask';
+    slashCommands = data.commands || [];
   } catch {
     return;
   }
@@ -445,6 +446,7 @@ async function pollJobs() {
 }
 
 let sentJob = null; // { id, note }
+let slashCommands = []; // slash commands the agent can run from here, as it last reported them
 let taskMode = 'ask'; // how much a task may do without asking; chosen on the host
 const handedOut = new Set(); // tasks whose paper has been handed to a resident
 let jobsPrimed = false;
@@ -503,6 +505,20 @@ function renderJobs() {
   );
 }
 
+// A picture for a task: shrunk in the browser so it is quick to send and cheap for the agent to read
+async function shrinkPicture(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k));
+  c.height = Math.max(1, Math.round(bmp.height * k));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
 // Input box for handing out a task. s is the session to continue; without s a new resident is sent to this building.
 function composer(projectId, s) {
   if (s && s.parent) return el('div', { class: 'compose muted', text: t('sub.noSend') });
@@ -518,6 +534,54 @@ function composer(projectId, s) {
     note.className = 'notice error';
   }
   const button = el('button', { class: 'allow', type: 'button', text: t(s ? 'send.reply' : 'send.new') });
+  // Pictures: paste one, or pick files
+  let pictures = [];
+  const thumbs = el('div', { class: 'thumbs' });
+  const drawThumbs = () =>
+    thumbs.replaceChildren(
+      ...pictures.map((src, i) =>
+        el('span', { class: 'thumb' }, el('img', { src, alt: '' }), el('button', { type: 'button', text: '×', title: t('send.removePicture'), onclick: () => (pictures.splice(i, 1), drawThumbs()) }))
+      )
+    );
+  const addPictures = async (files) => {
+    for (const f of files) {
+      if (pictures.length >= 4) break;
+      try {
+        pictures.push(await shrinkPicture(f));
+      } catch {}
+    }
+    drawThumbs();
+  };
+  const picker = el('input', { type: 'file', accept: 'image/*', multiple: '', hidden: '' });
+  picker.addEventListener('change', () => {
+    addPictures([...picker.files]);
+    picker.value = '';
+  });
+  const attach = el('button', { class: 'attach', type: 'button', text: t('send.picture'), title: t('send.pictureTip'), onclick: () => picker.click() });
+  input.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    addPictures(files);
+  });
+  // Slash commands: offer the ones the agent can run from here
+  const hints = el('div', { class: 'hints' });
+  input.addEventListener('input', () => {
+    const m = input.value.match(/^\/([\w:-]*)$/);
+    const typed = m ? m[1].toLowerCase() : '';
+    // names that start with what was typed come first
+    const found = m
+      ? slashCommands
+          .filter((c) => c.toLowerCase().includes(typed))
+          .sort((a, b) => b.toLowerCase().startsWith(typed) - a.toLowerCase().startsWith(typed))
+          .slice(0, 8)
+      : [];
+    hints.replaceChildren(
+      ...found.map((c) =>
+        el('button', { type: 'button', text: '/' + c, onclick: () => ((input.value = '/' + c + ' '), hints.replaceChildren(), input.focus()) })
+      )
+    );
+  });
   const submit = async () => {
     if (button.disabled) return;
     button.disabled = true;
@@ -525,13 +589,16 @@ function composer(projectId, s) {
       const res = await fetch('/api/agent/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, sessionKey: s ? s.key : null, prompt: input.value }),
+        body: JSON.stringify({ projectId, sessionKey: s ? s.key : null, prompt: input.value, images: pictures }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 403) note.textContent = t('readonly');
       else if (!res.ok) note.textContent = t(has('send.err.' + data.error) ? 'send.err.' + data.error : 'send.err.unknown');
       else {
         input.value = '';
+        pictures = [];
+        drawThumbs();
+        hints.replaceChildren();
         note.className = 'muted';
         note.textContent = t('send.sent');
         if (data.job) sentJob = { id: data.job.id, note };
@@ -546,7 +613,7 @@ function composer(projectId, s) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
   });
-  return el('div', { class: 'compose' }, input, el('div', { class: 'compose-row' }, note, button), el('div', { class: 'muted mode', text: t('mode.' + taskMode) }));
+  return el('div', { class: 'compose' }, hints, thumbs, input, picker, el('div', { class: 'compose-row' }, note, attach, button), el('div', { class: 'muted mode', text: t('mode.' + taskMode) }));
 }
 
 // ---- Inspector panel ----
@@ -851,6 +918,56 @@ async function showSession(projectId, s) {
   await refreshChat(true);
 }
 
+// What one message shows: its text, the pictures that came with it, and the choices the agent offered (as buttons)
+function bubbleOf(m, last, key) {
+  let text = m.text || '';
+  let ask = null;
+  const hit = m.role !== 'user' && text.match(/```matrix-question\s*\n([\s\S]*?)```/);
+  if (hit) {
+    try {
+      const q = JSON.parse(hit[1]);
+      if (q && Array.isArray(q.options) && q.options.length) ask = { question: String(q.question || ''), options: q.options.slice(0, 6).map(String) };
+    } catch {}
+    if (ask) text = text.replace(hit[0], '').trim();
+  }
+  const out = [];
+  if (text) out.push(el('div', { class: 'bubble md' }, markdown(text)));
+  if (m.images) out.push(el('div', { class: 'tool', text: t('chat.pictures', m.images) }));
+  if (ask) {
+    const note = el('div', { class: 'muted' });
+    const buttons = ask.options.map((o) => el('button', { type: 'button', text: o }));
+    const answer = async (o) => {
+      let project = null;
+      for (const p of state.projects) if (p.sessions.some((x) => x.key === key)) project = p;
+      if (!project) return;
+      for (const b of buttons) b.disabled = true;
+      try {
+        const res = await fetch('/api/agent/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId: project.id, sessionKey: key, prompt: o }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          note.textContent = t('ask.sent', o);
+          pollJobs();
+          return;
+        }
+        note.textContent = res.status === 403 ? t('readonly') : t(has('send.err.' + data.error) ? 'send.err.' + data.error : 'send.err.unknown');
+      } catch {
+        note.textContent = t('send.err.offline');
+      }
+      for (const b of buttons) b.disabled = false;
+    };
+    buttons.forEach((b, i) => {
+      if (last) b.addEventListener('click', () => answer(ask.options[i]));
+      else b.disabled = true; // an old question: already answered or moved on
+    });
+    out.push(el('div', { class: 'ask' }, ask.question ? el('div', { class: 'ask-q', text: ask.question }) : null, el('div', { class: 'ask-options' }, ...buttons), note));
+  }
+  return out;
+}
+
 async function refreshChat(first) {
   if (!openSession) return;
   const want = openSession;
@@ -867,12 +984,12 @@ async function refreshChat(first) {
   const atBottom = first || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   chat.replaceChildren(
     ...(data.truncated ? [el('div', { class: 'muted', text: t('session.recent') })] : []),
-    ...data.messages.map((m) =>
+    ...data.messages.map((m, i) =>
       el(
         'div',
         { class: 'msg ' + m.role },
         el('div', { class: 'who', text: (m.role === 'user' ? t('session.you') : t('session.agent')) + (m.time ? ' · ' + new Date(m.time).toLocaleTimeString() : '') }),
-        m.text ? el('div', { class: 'bubble md' }, markdown(m.text)) : null,
+        ...bubbleOf(m, i === data.messages.length - 1, want.key),
         ...m.tools.map((x) => el('div', { class: 'tool', text: `▸ ${x.name}${x.summary ? '  ' + x.summary : ''}` }))
       )
     )

@@ -391,3 +391,19 @@ summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
   border-bottom: 1px solid var(--line);
 }
 .rebuild .title { overflow-wrap: anywhere; }
+
+/* Task box: pictures, slash command hints, and the choices an agent offers */
+.thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.thumbs:not(:empty) { margin-bottom: 8px; }
+.thumb { position: relative; display: inline-block; }
+.thumb img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.thumb button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
+.compose-row .attach { font-weight: 400; margin-left: auto; }
+.hints { display: flex; flex-wrap: wrap; gap: 6px; }
+.hints:not(:empty) { margin-bottom: 8px; }
+.hints button { padding: 3px 8px; font-size: 12px; font-family: Consolas, 'Courier New', monospace; }
+.ask { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 183, 3, 0.1); border: 1px solid rgba(255, 183, 3, 0.3); }
+.ask-q { font-weight: 600; margin-bottom: 6px; }
+.ask-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-options button { padding: 5px 12px; }
+.ask-options button:disabled { opacity: 0.5; cursor: default; }
